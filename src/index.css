@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@utility no-scrollbar {
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes goldSweep {
+  0% {
+    transform: translate(-155%, 40%) rotate(32deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  44% {
+    transform: translate(165%, -40%) rotate(32deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(165%, -40%) rotate(32deg);
+    opacity: 0;
+  }
+}
+
+@keyframes starGlintPulse {
+  0%, 100% {
+    transform: scale(0.65) rotate(0deg);
+    opacity: 0.35;
+  }
+  45% {
+    transform: scale(1.28) rotate(12deg);
+    opacity: 1;
+  }
+  70% {
+    transform: scale(0.85) rotate(4deg);
+    opacity: 0.55;
+  }
+}
+
+@keyframes goldenFloatSlow {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(6px, -10px, 0px) rotate(1.5deg);
+  }
+}
+
+@keyframes goldenFloatReverse {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px) rotate(1.5deg);
+  }
+  50% {
+    transform: translate3d(-6px, 10px, 0px) rotate(-1.5deg);
+  }
+}
+
+.animate-gold-sweep {
+  animation: goldSweep 3.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-star-glint {
+  animation: starGlintPulse 3.8s ease-in-out infinite;
+}
+
+.animate-golden-float {
+  animation: goldenFloatSlow 7.5s ease-in-out infinite;
+}
+
+.animate-golden-float-reverse {
+  animation: goldenFloatReverse 8.5s ease-in-out infinite;
+}

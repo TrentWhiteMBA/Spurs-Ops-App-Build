@@ -1,0 +1,3354 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { 
+  Calendar as CalendarIcon, CheckCircle2, AlertOctagon, 
+  Plus, ChevronLeft, ChevronRight, Users, X, 
+  UserPlus, UploadCloud, Volume2, VolumeX, Sparkles, 
+  ArrowRight, RotateCcw, Home, CalendarCheck, 
+  BookmarkPlus, Edit3, Strikethrough, Sofa, Wrench, Activity,
+  MessageSquare, Send, Trophy
+} from 'lucide-react';
+
+// --- TYPES ---
+type ArenaLevel = 'EVENT LEVEL' | 'CHARTER' | 'PLAZA' | 'TERRACE' | 'BALCONY' | 'HOT SHEET';
+type DeptOwner = 'ARENA OPS' | 'GREG / FURNITURE';
+type ShiftBlock = 'AM' | 'MID' | 'EVENT';
+
+interface TaskItem {
+  id: string;
+  level: ArenaLevel;
+  text: string;
+  assignedTo: string | null;
+  assignedShift?: ShiftBlock;
+  status: 'open' | 'claimed' | 'completed' | 'missed' | 'cancelled';
+  time: string;
+  dept: DeptOwner;
+  roomTag?: string;
+  modNote?: string;
+}
+
+interface PresetTemplate {
+  id: string;
+  title: string;
+  category: 'GAMEDAY / BOWL' | 'STAR & LOCKER ROOMS' | 'FAN ZONE & BALCONY' | 'ADA & CONCERT';
+  level: ArenaLevel;
+  dept: DeptOwner;
+  roomTag?: string;
+  items: { text: string; dept: DeptOwner; cancelled?: boolean }[];
+}
+
+interface CrewMember {
+  id: string;
+  name: string;
+  role: 'LEAD' | 'CREW' | 'RIGGER' | 'TECH' | 'MANAGEMENT';
+  category: 'LEADS' | 'CREW' | 'SPECIALTY';
+  shift: ShiftBlock;
+  isOnFloor: boolean;
+}
+
+interface CalendarEvent {
+  id: string;
+  dateKey: string;
+  title: string;
+  opponent?: string;
+  config: 'CLASSIC COURT' | 'CUP COURT' | 'CONCERT' | 'EXPO' | 'RENTAL COURT' | 'OFF';
+  isHome: boolean;
+  time: string;
+  resultOrTime: string;
+  leads: string;
+  tasks: TaskItem[];
+}
+
+interface AuditEntry {
+  id: string;
+  operator: string;
+  shift: ShiftBlock;
+  action: string;
+  target: string;
+  timestamp: string;
+}
+
+interface FloorMessage {
+  id: string;
+  sender: string;
+  role: string;
+  shift: ShiftBlock;
+  text: string;
+  timestamp: string;
+  isLead?: boolean;
+}
+
+const INITIAL_ROSTER: CrewMember[] = [
+  { id: 'l1', name: 'MICHAEL VILLA', role: 'LEAD', category: 'LEADS', shift: 'AM', isOnFloor: true },
+  { id: 'l2', name: 'TRENTON SAEGER', role: 'LEAD', category: 'LEADS', shift: 'MID', isOnFloor: true },
+  { id: 'l3', name: 'DAVID REYES', role: 'LEAD', category: 'LEADS', shift: 'EVENT', isOnFloor: false },
+  { id: 'l4', name: 'JAY J GONZALES', role: 'LEAD', category: 'LEADS', shift: 'EVENT', isOnFloor: false },
+  { id: 'l5', name: 'CINDY CASTANEDA', role: 'LEAD', category: 'LEADS', shift: 'MID', isOnFloor: false },
+  { id: 'l6', name: 'NICK COTTER', role: 'LEAD', category: 'LEADS', shift: 'EVENT', isOnFloor: false },
+  { id: 'c12', name: 'TRENT WHITE', role: 'CREW', category: 'CREW', shift: 'AM', isOnFloor: true },
+  { id: 'c1', name: 'MELVIN SAYLES', role: 'CREW', category: 'CREW', shift: 'AM', isOnFloor: true },
+  { id: 'c2', name: 'MARIA VARGAS', role: 'CREW', category: 'CREW', shift: 'MID', isOnFloor: true },
+  { id: 'c3', name: 'JOEJOE JACKSON', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c4', name: 'AARON REFF', role: 'CREW', category: 'CREW', shift: 'MID', isOnFloor: false },
+  { id: 'c5', name: 'ABIGAIL DIAZ', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c6', name: 'WILL FRENCH', role: 'CREW', category: 'CREW', shift: 'AM', isOnFloor: true },
+  { id: 'c7', name: 'ISAIAH NATERAS', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c8', name: 'BRYAN BRUNNER', role: 'CREW', category: 'CREW', shift: 'MID', isOnFloor: true },
+  { id: 'c9', name: 'CADEN CARTER', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c10', name: 'MARCUS KUHN', role: 'CREW', category: 'CREW', shift: 'MID', isOnFloor: false },
+  { id: 'c11', name: 'DARION DAVIS', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c13', name: 'DILLON KEMPF', role: 'CREW', category: 'CREW', shift: 'AM', isOnFloor: false },
+  { id: 'c14', name: 'JULIO SEPULVEDA', role: 'CREW', category: 'CREW', shift: 'AM', isOnFloor: true },
+  { id: 'c15', name: 'LEONARD DILLARD', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c16', name: 'CHRIS BLANKENSHIP', role: 'CREW', category: 'CREW', shift: 'EVENT', isOnFloor: false },
+  { id: 'c17', name: 'JON GUEVARA', role: 'CREW', category: 'CREW', shift: 'MID', isOnFloor: false },
+  { id: 's1', name: 'ANTHONY MARTINEZ', role: 'RIGGER', category: 'SPECIALTY', shift: 'AM', isOnFloor: true },
+  { id: 's2', name: 'COLIN SERKOWSKI (CS)', role: 'MANAGEMENT', category: 'SPECIALTY', shift: 'MID', isOnFloor: true },
+  { id: 's3', name: 'GREG (FURNITURE LEAD)', role: 'MANAGEMENT', category: 'SPECIALTY', shift: 'MID', isOnFloor: true },
+  { id: 's4', name: 'BM (FOREMAN)', role: 'MANAGEMENT', category: 'SPECIALTY', shift: 'AM', isOnFloor: true },
+  { id: 's5', name: 'AA (ELECTRICAL)', role: 'MANAGEMENT', category: 'SPECIALTY', shift: 'EVENT', isOnFloor: false },
+];
+
+const INITIAL_PRESETS: PresetTemplate[] = [
+  {
+    id: 'p-star-b44',
+    title: 'STAR ROOM SPEC: B44 / JANE (CONCERT)',
+    category: 'STAR & LOCKER ROOMS',
+    level: 'EVENT LEVEL',
+    dept: 'ARENA OPS',
+    roomTag: 'ROOM B44 (JANE)',
+    items: [
+      { text: 'SET P&D + (1) 6FT TABLE + TABLE LINEN + (2) FOLDING CHAIRS + EXTENSION CORD + POWER STRIP', dept: 'ARENA OPS' },
+      { text: 'STAGE LOVESEAT / LOUNGE CHAIR + FLOOR LAMP', dept: 'GREG / FURNITURE' },
+      { text: 'STRIKE OFFICE SIZE TRASH CAN (CANCELED PER CONCERT STAFF)', dept: 'ARENA OPS', cancelled: true },
+    ]
+  },
+  {
+    id: 'p-locker-reset',
+    title: 'LOCKER ROOMS & STAR 1-6 STRIKE / TSO',
+    category: 'STAR & LOCKER ROOMS',
+    level: 'EVENT LEVEL',
+    dept: 'ARENA OPS',
+    roomTag: 'BOH LOCKER CORRIDOR',
+    items: [
+      { text: 'LEAVE SILVER LR & INTERVIEW B AS-IS (SET FOR TSO)', dept: 'ARENA OPS' },
+      { text: 'STRIKE (3) 8FT TABLES OUTSIDE VISITOR LR -> STORE IN NEARBY PRE-CAST', dept: 'ARENA OPS' },
+      { text: 'STRIKE (1) 8FT & (1) 6FT TABLE + 2 CHAIRS IN VISITOR LR & AUX OFFICE', dept: 'ARENA OPS' },
+      { text: 'STRIKE COUCH IN STAR 1 -> STORE IN BLACK LR CLOSET', dept: 'GREG / FURNITURE' },
+      { text: 'REMOVE ALL CONCERT CHAIRS FROM STAR 2, 3, 4, 5 & 6', dept: 'ARENA OPS' },
+      { text: 'REMOVE (2) BIKES IN OFFICIALS LR -> STORE IN VISITING WEIGHT ROOM', dept: 'ARENA OPS' },
+      { text: 'STRIKE (2) 8FT TABLES IN BLACK LR OFFICE -> LEAN IN BLACK LR CLOSET & CLOSE CURTAIN', dept: 'ARENA OPS' },
+      { text: 'REMOVE WELLNESS ROOM FURNITURE -> CLUMP IN FAMILY ROOM', dept: 'GREG / FURNITURE' },
+      { text: 'STRIKE INTERVIEW A: (3) STAGE DECKS TO BALL BOYS RM, BACKDROP BEHIND DRAPE, CUPS/SKIRT TO CONCERT RM', dept: 'ARENA OPS' },
+    ]
+  },
+  {
+    id: 'p-court-strike',
+    title: 'POST-GAME COURT & MARSHALING STRIKE',
+    category: 'GAMEDAY / BOWL',
+    level: 'EVENT LEVEL',
+    dept: 'ARENA OPS',
+    roomTag: 'BOWL / MARSHALING',
+    items: [
+      { text: 'REMOVE ALL STRAPS & (2) 8FT BROADCAST TABLES BEHIND SCORERS -> BEHIND COURTSIDE CLUB VINYL', dept: 'ARENA OPS' },
+      { text: 'REMOVE TABLE EXTENDER (WITH MIC) & ALL (4) BENCH SLIM JIMS -> TO CONCERT ROOM', dept: 'ARENA OPS' },
+      { text: 'REMOVE (6) STANCHIONS WEST GOAL + (5) AT 115 SLASH + (3) WEST TUNNEL -> TO ICE ROOM', dept: 'ARENA OPS' },
+      { text: 'REMOVE SILVER HI-TOP & HI-CHAIR IN WEST TUNNEL -> TAKE TO UNDER 111', dept: 'GREG / FURNITURE' },
+      { text: 'TAKE RENTED TABLES & CHAIRS UNDER 115 -> TO GREG\'S FURNITURE AREA', dept: 'GREG / FURNITURE' },
+      { text: 'STRIKE (3) COVERED BIKE RACKS IN MARSHALING ONTO CART UNDER 111', dept: 'ARENA OPS' },
+      { text: 'FLIP 125 MEDIA TABLE & 128 CAMERA SLASH TO CONCERT MODE (INSTALL BOWL SEATS)', dept: 'ARENA OPS' },
+    ]
+  },
+  {
+    id: 'p-fanzone-balcony',
+    title: 'HEB FAN ZONE (SEC 220) & BALCONY STANCHIONS',
+    category: 'FAN ZONE & BALCONY',
+    level: 'BALCONY',
+    dept: 'ARENA OPS',
+    roomTag: 'SEC 220 / BALCONY',
+    items: [
+      { text: 'STRIKE ALL ROUND TABLES/CHAIRS & RESET HEB FAN ZONE (CARTS IN NEARBY VOMS)', dept: 'ARENA OPS' },
+      { text: 'PLACE (6) SILVER RECTANGULAR TABLES UNDERNEATH TVS (3 EACH SIDE) WITH RED STOOLS — KEEP CENTER CLEAR FOR VENDOR', dept: 'ARENA OPS' },
+      { text: 'STORE (10) EXTRA RED STOOLS AT SEC. 220 IN SEC. 213 VESTIBULE CLOSET (USE LEAD KEYS)', dept: 'ARENA OPS' },
+      { text: 'SHIFT 4-5 STANCHIONS AT 209 & 223 TO 211 & 219 SO NW/SE ELEVATORS STAY ACCESSIBLE', dept: 'ARENA OPS' },
+    ]
+  },
+  {
+    id: 'p-ada-checks',
+    title: 'PRE-DOORS ADA SEATING LOCK & CHALK CHECK',
+    category: 'ADA & CONCERT',
+    level: 'PLAZA',
+    dept: 'ARENA OPS',
+    roomTag: 'BOWL ADA ZONES',
+    items: [
+      { text: 'ADA CHECK: SEC. 206 & 210 ROWS 3-6 LOCKED & CHALKED 4-18', dept: 'ARENA OPS' },
+      { text: 'ADA CHECK: SEC. 107 ROWS 26-27 LOCKED & CHALKED 1-15', dept: 'ARENA OPS' },
+      { text: 'ADA CHECK: SEC. 122 ROWS 29-30 LOCKED & CHALKED 1-20 (OR 1-21)', dept: 'ARENA OPS' },
+    ]
+  }
+];
+
+const MONTH_NAMES = [
+  'JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
+  'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'
+];
+
+// Procedural 3D Basketball & Embossed Filigree Texture Generator
+function build3DBasketballTextures(
+  THREE: any,
+  variant: 'SILVER_SPURS' | 'BLACK_SPURS' | 'FIESTA_CLASSIC' | 'GOLDEN_FILIGREE' | 'PRO_ORANGE'
+) {
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = 512;
+  colorCanvas.height = 256;
+  const ctx = colorCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = 512;
+  bumpCanvas.height = 256;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  bCtx.fillStyle = '#B8B8B8';
+  bCtx.fillRect(0, 0, 512, 256);
+
+  bCtx.fillStyle = '#D4D4D4';
+  for (let y = 0; y < 256; y += 6) {
+    for (let x = 0; x < 512; x += 6) {
+      bCtx.beginPath();
+      bCtx.arc(x + ((y / 6) % 2) * 3, y, 1.5, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+  }
+
+  if (variant === 'SILVER_SPURS') {
+    const grad = ctx.createLinearGradient(0, 0, 512, 256);
+    grad.addColorStop(0, '#FFFFFF');
+    grad.addColorStop(0.5, '#C4CED4');
+    grad.addColorStop(1, '#8A969E');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+  } else if (variant === 'BLACK_SPURS') {
+    const grad = ctx.createLinearGradient(0, 0, 512, 256);
+    grad.addColorStop(0, '#27272A');
+    grad.addColorStop(0.5, '#09090B');
+    grad.addColorStop(1, '#18181B');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+  } else if (variant === 'FIESTA_CLASSIC') {
+    ctx.fillStyle = '#00B2A9'; // Fiesta Teal
+    ctx.fillRect(0, 0, 171, 256);
+    ctx.fillStyle = '#EF426F'; // Fiesta Pink
+    ctx.fillRect(171, 0, 170, 256);
+    ctx.fillStyle = '#FFCD00'; // Fiesta Yellow
+    ctx.fillRect(341, 0, 171, 256);
+  } else if (variant === 'GOLDEN_FILIGREE') {
+    const grad = ctx.createLinearGradient(0, 0, 512, 256);
+    grad.addColorStop(0, '#FFFBEB');
+    grad.addColorStop(0.35, '#F59E0B');
+    grad.addColorStop(0.75, '#B45309');
+    grad.addColorStop(1, '#78350F');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Embossed 24K Scrollwork Relief matching Golden Apple
+    bCtx.strokeStyle = '#FFFFFF';
+    bCtx.lineWidth = 3.5;
+    for (let cx = 48; cx < 512; cx += 96) {
+      bCtx.beginPath();
+      bCtx.arc(cx, 64, 24, 0, Math.PI * 1.65);
+      bCtx.stroke();
+      bCtx.beginPath();
+      bCtx.arc(cx, 192, 24, Math.PI * 0.35, Math.PI * 2);
+      bCtx.stroke();
+    }
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 512, 256);
+    grad.addColorStop(0, '#F97316');
+    grad.addColorStop(0.5, '#EA580C');
+    grad.addColorStop(1, '#9A3412');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+  }
+
+  const drawSeams = (c: CanvasRenderingContext2D, strokeColor: string, lineWidth: number) => {
+    c.strokeStyle = strokeColor;
+    c.lineWidth = lineWidth;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(0, 128);
+    c.lineTo(512, 128);
+    c.moveTo(128, 0);
+    c.lineTo(128, 256);
+    c.moveTo(384, 0);
+    c.lineTo(384, 256);
+    c.stroke();
+
+    c.beginPath();
+    c.ellipse(128, 128, 86, 118, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.ellipse(384, 128, 86, 118, 0, 0, Math.PI * 2);
+    c.stroke();
+  };
+
+  drawSeams(ctx, variant === 'BLACK_SPURS' ? '#C4CED4' : '#09090B', 11);
+  drawSeams(bCtx, '#000000', 14);
+
+  if (variant !== 'PRO_ORANGE') {
+    ctx.save();
+    ctx.fillStyle = variant === 'SILVER_SPURS' ? '#09090B' : '#FFFFFF';
+    ctx.font = '900 34px Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SPURS', 128, 128);
+    ctx.fillText('SPURS', 384, 128);
+    ctx.restore();
+  }
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  return { map, bumpMap };
+}
+
+// Spurs "GO [U-SPUR] GO" + Fiesta Confetti Vector Crest (Mirrors Arena Poster)
+function SpursGoGoPosterCrest() {
+  return (
+    <div className="relative inline-flex flex-col items-center justify-center px-6 py-3 rounded-2xl bg-[#090B0E]/85 border border-[#C4CED4]/35 backdrop-blur-md shadow-[0_0_35px_rgba(0,0,0,0.85)] overflow-hidden">
+      {/* Subtle Vertical Pinstripe Texture from Poster */}
+      <div
+        className="absolute inset-0 opacity-20 pointer-events-none"
+        style={{
+          backgroundImage: 'repeating-linear-gradient(90deg, rgba(196,206,212,0.25) 0px, rgba(196,206,212,0.25) 1px, transparent 1px, transparent 18px)'
+        }}
+      />
+
+      {/* Fiesta Geometric Confetti Shapes (Teal, Pink, Yellow) */}
+      <svg viewBox="0 0 260 88" className="w-56 sm:w-64 h-20 relative z-10">
+        {/* Confetti Accents */}
+        <polygon points="18,22 26,16 28,26" fill="#00B2A9" />
+        <rect x="42" y="10" width="8" height="5" rx="1" transform="rotate(-18 42 10)" fill="#EF426F" />
+        <polygon points="75,12 83,8 85,16" fill="#FFCD00" />
+        <rect x="115" y="6" width="8" height="8" rx="1" transform="rotate(14 115 6)" fill="#00B2A9" />
+        <polygon points="155,10 163,6 165,15" fill="#EF426F" />
+        <rect x="195" y="12" width="9" height="5" rx="1" transform="rotate(22 195 12)" fill="#FFCD00" />
+        <polygon points="234,26 244,20 242,32" fill="#00B2A9" />
+
+        <rect x="30" y="66" width="9" height="5" rx="1" transform="rotate(25 30 66)" fill="#FFCD00" />
+        <polygon points="68,72 77,67 75,77" fill="#00B2A9" />
+        <polygon points="168,70 176,65 178,75" fill="#EF426F" />
+        <rect x="208" y="64" width="8" height="5" rx="1" transform="rotate(-20 208 64)" fill="#00B2A9" />
+
+        {/* "GO" Left */}
+        <text
+          x="66"
+          y="53"
+          fill="#FFFFFF"
+          fontSize="36"
+          fontWeight="900"
+          fontFamily="Impact, sans-serif"
+          textAnchor="middle"
+          letterSpacing="1"
+        >
+          GO
+        </text>
+
+        {/* Center Metallic Silver U-Spur Emblem */}
+        <g transform="translate(113, 18)">
+          <path
+            d="M4,2 L12,2 L12,24 C12,28 22,28 22,24 L22,2 L30,2 L30,25 C30,34 21,37 17,37 L17,44 L11,44 L11,37 C7,37 4,34 4,25 Z"
+            fill="#C4CED4"
+            stroke="#FFFFFF"
+            strokeWidth="1.5"
+          />
+          {/* Spur Rowel Star */}
+          <polygon
+            points="14,42 16,47 22,47 17,50 19,56 14,52 9,56 11,50 6,47 12,47"
+            fill="#FFFFFF"
+          />
+        </g>
+
+        {/* "GO" Right */}
+        <text
+          x="194"
+          y="53"
+          fill="#FFFFFF"
+          fontSize="36"
+          fontWeight="900"
+          fontFamily="Impact, sans-serif"
+          textAnchor="middle"
+          letterSpacing="1"
+        >
+          GO
+        </text>
+      </svg>
+
+      <span className="text-[9px] font-black tracking-[0.28em] text-[#C4CED4] uppercase relative z-10 -mt-1">
+        FROST BANK CENTER &bull; ARENA OPS
+      </span>
+    </div>
+  );
+}
+
+export default function SpursOpsPulseMaster() {
+  // --- 2-STAGE WELCOME FLOW (MIRRORING 36 CANDLES GOLD BOX -> GOLDEN REVEAL) ---
+  const [appStage, setAppStage] = useState<'VAULT_TRIGGER' | 'TROPHY_REVEAL' | 'ROSTER_CARDS' | 'ACTIVE_APP'>('VAULT_TRIGGER');
+  const [activeHub, setActiveHub] = useState<'HOME' | 'SCHEDULE' | 'TASKS' | 'ROSTER'>('TASKS');
+  const [appTheme, setAppTheme] = useState<'SPURS_SILVER' | 'FIESTA_CLASSIC'>('SPURS_SILVER');
+
+  // --- OPERATOR & STAGGERED SHIFT STATE ---
+  const [activeRoster, setActiveRoster] = useState<CrewMember[]>(INITIAL_ROSTER);
+  const [currentUserId, setCurrentUserId] = useState<string>('c12'); // Trent White
+  const [selectedLoginShift, setSelectedLoginShift] = useState<ShiftBlock>('AM');
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
+  const [shotClockSeconds, setShotClockSeconds] = useState<number>(24);
+
+  // --- LIVE MANAGEMENT AUDIT FEED & FLOOR COMMS ---
+  const [auditLog, setAuditLog] = useState<AuditEntry[]>([
+    { id: 'a1', operator: 'MARIA VARGAS', shift: 'MID', action: 'SWISHED', target: 'ADA CHECK: SEC. 107 & 122', timestamp: '6:12 PM' },
+    { id: 'a2', operator: 'TRENT WHITE', shift: 'AM', action: 'CLAIMED', target: 'ROOM B44 (JANE) CONCERT SET', timestamp: '5:18 PM' },
+    { id: 'a3', operator: 'COLIN SERKOWSKI (CS)', shift: 'MID', action: 'STRUCK', target: 'B44 OFFICE TRASH CAN', timestamp: '5:15 PM' },
+  ]);
+
+  const [showCommsDrawer, setShowCommsDrawer] = useState<boolean>(false);
+  const [chatInput, setChatInput] = useState<string>('');
+  const [floorMessages, setFloorMessages] = useState<FloorMessage[]>([
+    { id: 'm1', sender: 'COLIN SERKOWSKI (CS)', role: 'MANAGEMENT', shift: 'MID', text: "Michael's keys are on his desk. Check ADAs in 107, 122, 206 & 210 before doors.", timestamp: '6:05 PM', isLead: true },
+    { id: 'm2', sender: 'MARIA VARGAS', role: 'CREW', shift: 'MID', text: 'Sections 122 and 107 are locked and chalked.', timestamp: '6:12 PM' },
+    { id: 'm3', sender: 'TRENT WHITE', role: 'CREW', shift: 'AM', text: 'On my way to B44 (Jane) with P&D and 6ft table.', timestamp: '6:18 PM' },
+  ]);
+
+  // --- HORIZONTAL SLIDING CARD DECK STATE ---
+  const [cardOffset, setCardOffset] = useState<number>(6);
+  const [isDraggingCard, setIsDraggingCard] = useState<boolean>(false);
+  const dragStartXRef = useRef<number | null>(null);
+  const dragBaseOffsetRef = useRef<number>(6);
+
+  // --- SCHEDULE & FLOOR STATE ---
+  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [selectedMonth, setSelectedMonth] = useState<number>(11);
+  const [selectedDay, setSelectedDay] = useState<number>(12);
+  const [selectedLevel, setSelectedLevel] = useState<ArenaLevel>('EVENT LEVEL');
+  const [deptFilter, setDeptFilter] = useState<'ALL' | DeptOwner>('ALL');
+
+  // --- PRESET LIBRARY STATE ---
+  const [presets, setPresets] = useState<PresetTemplate[]>(INITIAL_PRESETS);
+  const [dispatchTab, setDispatchTab] = useState<'PRESETS' | 'CUSTOM_TEXT' | 'NEW_PRESET'>('PRESETS');
+  const [presetCategoryFilter, setPresetCategoryFilter] = useState<string>('ALL');
+
+  // --- REFS ---
+  const vaultThreeRef = useRef<HTMLDivElement | null>(null);
+  const trophyThreeRef = useRef<HTMLDivElement | null>(null);
+  const hoopThreeRef = useRef<HTMLDivElement | null>(null);
+  const smokeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const shotTriggerRef = useRef<((type: 'swish' | 'brick') => void) | null>(null);
+
+  const currentUser = activeRoster.find(m => m.id === currentUserId) || activeRoster[0];
+  const onFloorSquad = activeRoster.filter(m => m.isOnFloor);
+
+  // Live Shot Clock Timer
+  useEffect(() => {
+    if (appStage !== 'ACTIVE_APP') return;
+    const interval = setInterval(() => {
+      setShotClockSeconds(prev => (prev <= 1 ? 24 : prev - 1));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [appStage]);
+
+  // --- EVENTS & TASKS DATABASE ---
+  const [eventsDatabase, setEventsDatabase] = useState<Record<string, CalendarEvent>>({
+    '2026-11-12': {
+      id: 'e12', dateKey: '2026-11-12', title: 'SAN ANTONIO SPURS GAMEDAY / CONCERT FLIP', opponent: 'SAS',
+      config: 'CUP COURT', isHome: true, time: '7:30 PM', resultOrTime: 'LIVE SHIFT',
+      leads: 'CS: 11a-7p | Michael V. 3:30a-12p | Trenton S. 2p-EOC',
+      tasks: [
+        { id: 't12-1', level: 'EVENT LEVEL', text: 'SET P&D + (1) 6FT TABLE + TABLE LINEN + (2) FOLDING CHAIRS + POWER STRIP', assignedTo: 'TRENT WHITE', assignedShift: 'AM', status: 'claimed', time: '5:15 PM', dept: 'ARENA OPS', roomTag: 'ROOM B44 (JANE)' },
+        { id: 't12-2', level: 'EVENT LEVEL', text: 'STRIKE COUCH IN STAR 1 -> STORE IN BLACK LR CLOSET', assignedTo: null, status: 'open', time: '5:30 PM', dept: 'GREG / FURNITURE', roomTag: 'STAR 1' },
+        { id: 't12-3', level: 'EVENT LEVEL', text: 'STRIKE TRASH CAN (CANCELED PER CONCERT STAFF)', assignedTo: null, status: 'cancelled', time: '5:15 PM', dept: 'ARENA OPS', roomTag: 'ROOM B44 (JANE)', modNote: 'STRUCK BY MGMT • CS OVERRIDE' },
+        { id: 't12-4', level: 'EVENT LEVEL', text: 'FLIP 125 MEDIA TABLE & 128 CAMERA SLASH TO CONCERT MODE (INSTALL BOWL SEATS)', assignedTo: null, status: 'open', time: '5:45 PM', dept: 'ARENA OPS', roomTag: 'SEC 125/128' },
+        { id: 't12-5', level: 'CHARTER', text: 'VERIFY SADDLES & SPURS EAST/WEST ENTRANCE STANCHIONS & SIGNAGE', assignedTo: null, status: 'open', time: '6:00 PM', dept: 'ARENA OPS', roomTag: 'CHARTER' },
+        { id: 't12-6', level: 'PLAZA', text: 'ADA CHECK: SEC. 107 (ROWS 26-27) & SEC. 122 (ROWS 29-30) LOCKED & CHALKED', assignedTo: 'MARIA VARGAS', assignedShift: 'MID', status: 'completed', time: '6:10 PM', dept: 'ARENA OPS', roomTag: 'PLAZA ADA' },
+        { id: 't12-7', level: 'TERRACE', text: 'CLEAR TERRACE RECYCLING BINS PRIOR TO VIP WALKTHROUGH', assignedTo: null, status: 'open', time: '6:00 PM', dept: 'ARENA OPS', roomTag: 'TERRACE' },
+        { id: 't12-8', level: 'BALCONY', text: 'PLACE (6) SILVER RECTANGULAR TABLES UNDER SEC. 220 TVS WITH RED STOOLS (CENTER CLEAR FOR VENDOR)', assignedTo: null, status: 'open', time: '6:25 PM', dept: 'ARENA OPS', roomTag: 'HEB FAN ZONE' },
+        { id: 't12-9', level: 'HOT SHEET', text: 'MOVE SILVER GATES ON WHEELS FROM NW EVENT LEVEL FREIGHT ELEVATOR TO SE MECHANICAL LEVEL', assignedTo: null, status: 'open', time: '6:40 PM', dept: 'ARENA OPS', roomTag: 'SE ELEVATOR', modNote: 'UPPER MGMT PRIORITY' },
+      ]
+    }
+  });
+
+  // --- MODALS & EDIT STATES ---
+  const [showUploadModal, setShowUploadModal] = useState<boolean>(false);
+  const [showAddEventModal, setShowAddEventModal] = useState<boolean>(false);
+  const [briefTextInput, setBriefTextInput] = useState<string>('');
+  const [targetUploadLevel, setTargetUploadLevel] = useState<ArenaLevel>('EVENT LEVEL');
+  const [targetUploadDept, setTargetUploadDept] = useState<DeptOwner>('ARENA OPS');
+  const [targetRoomTag, setTargetRoomTag] = useState<string>('');
+  const [uploadSelectedDay, setUploadSelectedDay] = useState<number>(12);
+  const [uploadSelectedMonth, setUploadSelectedMonth] = useState<number>(11);
+  const [uploadSelectedYear, setUploadSelectedYear] = useState<number>(2026);
+
+  const [newPresetTitle, setNewPresetTitle] = useState<string>('');
+  const [newPresetCategory, setNewPresetCategory] = useState<PresetTemplate['category']>('STAR & LOCKER ROOMS');
+  const [newPresetLevel, setNewPresetLevel] = useState<ArenaLevel>('EVENT LEVEL');
+  const [newPresetDept, setNewPresetDept] = useState<DeptOwner>('ARENA OPS');
+  const [newPresetRoom, setNewPresetRoom] = useState<string>('');
+  const [newPresetLines, setNewPresetLines] = useState<string>('');
+
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [editTaskText, setEditTaskText] = useState<string>('');
+  const [editTaskModNote, setEditTaskModNote] = useState<string>('');
+  const [editTaskDept, setEditTaskDept] = useState<DeptOwner>('ARENA OPS');
+
+  const [activeAssignTask, setActiveAssignTask] = useState<TaskItem | null>(null);
+  const [showAssignModal, setShowAssignModal] = useState<boolean>(false);
+  const [showSubModal, setShowSubModal] = useState<boolean>(false);
+  const [newSubName, setNewSubName] = useState<string>('');
+  const [newSubShift, setNewSubShift] = useState<ShiftBlock>('MID');
+
+  const [newEventTitle, setNewEventTitle] = useState<string>('');
+  const [newEventConfig, setNewEventConfig] = useState<'CONCERT' | 'EXPO' | 'CLASSIC COURT' | 'CUP COURT' | 'RENTAL COURT'>('CUP COURT');
+  const [newEventTime, setNewEventTime] = useState<string>('7:00 PM');
+  const [newEventLeads, setNewEventLeads] = useState<string>('CS: 1p-EOC | Trenton S. 6a');
+
+  const activeDateKey = `${selectedYear}-${selectedMonth}-${selectedDay}`;
+  const currentEvent: CalendarEvent = eventsDatabase[activeDateKey] || {
+    id: `custom-${activeDateKey}`,
+    dateKey: activeDateKey,
+    title: 'FROST BANK CENTER OPERATIONS & CONVERSION',
+    config: 'OFF',
+    isHome: false,
+    time: '7:00 AM - 3:30 PM',
+    resultOrTime: '7:00 AM',
+    leads: 'Foreman BM / Shift Lead',
+    tasks: []
+  };
+
+  const activeTasksOnly = currentEvent.tasks.filter(t => t.status !== 'cancelled');
+  const totalCount = activeTasksOnly.length;
+  const completedCount = activeTasksOnly.filter(t => t.status === 'completed').length;
+  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  // --- AUDIO ENGINE ---
+  const playSound = (type: 'thump' | 'click' | 'swish' | 'brick' | 'enter') => {
+    if (!audioEnabled || typeof window === 'undefined') return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      if (type === 'swish' || type === 'enter') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18);
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.32);
+      } else if (type === 'brick') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(135, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(45, ctx.currentTime + 0.24);
+        gain.gain.setValueAtTime(0.32, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.26);
+      } else {
+        const freq = type === 'click' ? 260 : 95;
+        const dur = type === 'click' ? 0.035 : 0.08;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(28, ctx.currentTime + dur);
+        gain.gain.setValueAtTime(0.16, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + dur);
+      }
+    } catch (e) {}
+  };
+
+  const logAudit = (action: string, target: string) => {
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    setAuditLog(prev => [
+      {
+        id: `aud-${Date.now()}`,
+        operator: currentUser.name,
+        shift: currentUser.shift,
+        action,
+        target,
+        timestamp: timeStr
+      },
+      ...prev.slice(0, 14)
+    ]);
+  };
+
+  // =========================================================================
+  // STAGE 1A: 3D EMBOSSED SPURS GOLD & SILVER VAULT BOX (MIRRORS GOLD BOX)
+  // =========================================================================
+  useEffect(() => {
+    if (appStage !== 'VAULT_TRIGGER') return;
+
+    let isCancelled = false;
+    let animId: number;
+
+    const initVault = () => {
+      const THREE = (window as any).THREE;
+      if (!THREE || !vaultThreeRef.current) return;
+
+      const container = vaultThreeRef.current;
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x020303);
+
+      const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+      camera.position.set(0, 3.6, 8.5);
+      camera.lookAt(0, 0.2, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.4;
+
+      while (container.firstChild) container.removeChild(container.firstChild);
+      container.appendChild(renderer.domElement);
+
+      // Studio Lighting matching Gold Box screenshot
+      scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+      const keySpot = new THREE.SpotLight(0xffd700, 14, 40, Math.PI / 4, 0.5);
+      keySpot.position.set(-5, 9, 7);
+      scene.add(keySpot);
+
+      const silverRim = new THREE.SpotLight(0xc4ced4, 10, 40, Math.PI / 4, 0.5);
+      silverRim.position.set(5, 7, -5);
+      scene.add(silverRim);
+
+      // Reflective Obsidian Floor
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(30, 30),
+        new THREE.MeshStandardMaterial({ color: 0x040505, roughness: 0.12, metalness: 0.88 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -1.25;
+      scene.add(floor);
+
+      // Embossed 24K Gold & Silver Filigree Vault Box
+      const goldTex = build3DBasketballTextures(THREE, 'GOLDEN_FILIGREE');
+      const boxGroup = new THREE.Group();
+
+      const baseBox = new THREE.Mesh(
+        new THREE.BoxGeometry(2.3, 1.5, 2.3),
+        new THREE.MeshStandardMaterial({
+          map: goldTex.map,
+          bumpMap: goldTex.bumpMap,
+          bumpScale: 0.08,
+          metalness: 0.9,
+          roughness: 0.2
+        })
+      );
+      boxGroup.add(baseBox);
+
+      // Beveled Lid & Silver Spur Clasp
+      const lid = new THREE.Mesh(
+        new THREE.BoxGeometry(2.42, 0.35, 2.42),
+        new THREE.MeshStandardMaterial({
+          map: goldTex.map,
+          bumpMap: goldTex.bumpMap,
+          bumpScale: 0.08,
+          metalness: 0.92,
+          roughness: 0.18
+        })
+      );
+      lid.position.y = 0.88;
+      boxGroup.add(lid);
+
+      const clasp = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.24, 0.14, 24),
+        new THREE.MeshStandardMaterial({ color: 0xc4ced4, metalness: 0.95, roughness: 0.1 })
+      );
+      clasp.rotation.x = Math.PI / 2;
+      clasp.position.set(0, 0.72, 1.2);
+      boxGroup.add(clasp);
+
+      scene.add(boxGroup);
+
+      // Floating Gold Dust Motes
+      const moteGeo = new THREE.SphereGeometry(0.035, 8, 8);
+      const moteMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+      const motes: any[] = [];
+      for (let i = 0; i < 36; i++) {
+        const m = new THREE.Mesh(moteGeo, moteMat);
+        m.position.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 6);
+        scene.add(m);
+        motes.push({ mesh: m, speed: 0.006 + Math.random() * 0.01 });
+      }
+
+      let t = 0;
+      const animate = () => {
+        if (isCancelled) return;
+        t += 0.018;
+        boxGroup.rotation.y = Math.sin(t * 0.65) * 0.45 + 0.55;
+        boxGroup.position.y = Math.sin(t * 1.6) * 0.12;
+
+        motes.forEach(m => {
+          m.mesh.position.y += m.speed;
+          if (m.mesh.position.y > 4) m.mesh.position.y = -2;
+        });
+
+        renderer.render(scene, camera);
+        animId = requestAnimationFrame(animate);
+      };
+      animate();
+    };
+
+    if (!(window as any).THREE) {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      script.async = true;
+      script.onload = () => initVault();
+      document.body.appendChild(script);
+    } else {
+      initVault();
+    }
+
+    return () => {
+      isCancelled = true;
+      cancelAnimationFrame(animId);
+    };
+  }, [appStage]);
+
+  // =========================================================================
+  // STAGE 1B: 3D ROOKIE OF THE YEAR TROPHY + FILIGREE BALL + 56-BALL SWARM
+  // =========================================================================
+  useEffect(() => {
+    if (appStage !== 'TROPHY_REVEAL') return;
+
+    let isCancelled = false;
+    let animFrameId: number;
+
+    const initTrophyScene = () => {
+      const THREE = (window as any).THREE;
+      if (!THREE || !trophyThreeRef.current) return;
+
+      const container = trophyThreeRef.current;
+      const width = container.clientWidth || window.innerWidth;
+      const height = container.clientHeight || window.innerHeight;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x020303);
+      scene.fog = new THREE.FogExp2(0x020303, 0.016);
+
+      const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 1000);
+      camera.position.set(0, 9.5, 32);
+      camera.lookAt(0, 4.5, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.38;
+
+      while (container.firstChild) container.removeChild(container.firstChild);
+      container.appendChild(renderer.domElement);
+
+      // Volumetric Overhead Spotlight (Mirrors Rookie of the Year Poster Lighting)
+      scene.add(new THREE.AmbientLight(0xffffff, 0.48));
+
+      const topLeftKey = new THREE.SpotLight(0xffffff, 16, 100, Math.PI / 3.5, 0.5, 1.1);
+      topLeftKey.position.set(-16, 36, 24);
+      scene.add(topLeftKey);
+
+      const goldTrophySpot = new THREE.SpotLight(0xffd700, 14, 90, Math.PI / 4, 0.45, 1.1);
+      goldTrophySpot.position.set(0, 32, 16);
+      scene.add(goldTrophySpot);
+
+      const tealAccent = new THREE.PointLight(0x00b2a9, 6, 55);
+      tealAccent.position.set(-16, 8, -8);
+      const pinkAccent = new THREE.PointLight(0xef426f, 6, 55);
+      pinkAccent.position.set(16, 8, -8);
+      scene.add(tealAccent, pinkAccent);
+
+      // Glossy Obsidian Floor
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(95, 95),
+        new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.15, metalness: 0.85 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -4;
+      scene.add(floor);
+
+      // --- 3D ROOKIE OF THE YEAR TROPHY & FILIGREE BASKETBALL MONUMENT ---
+      const trophyGroup = new THREE.Group();
+      trophyGroup.position.set(0, 2.2, 5);
+
+      // Dark Stepped Pedestal Base (From ROTY Poster)
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x111318, metalness: 0.85, roughness: 0.25 });
+      const pedestalBottom = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.7, 4.4), baseMat);
+      pedestalBottom.position.y = -1.6;
+      const pedestalMid = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 3.4), baseMat);
+      pedestalMid.position.y = -0.7;
+      trophyGroup.add(pedestalBottom, pedestalMid);
+
+      // Crystal Glass Wing Pillars (From ROTY Trophy)
+      const crystalMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe2e8f0,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.08,
+        metalness: 0.25
+      });
+      const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.6, 1.6), crystalMat);
+      leftWing.position.set(-1.35, 1.5, 0);
+      leftWing.rotation.z = 0.14;
+      const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.6, 1.6), crystalMat);
+      rightWing.position.set(1.35, 1.5, 0);
+      rightWing.rotation.z = -0.14;
+      trophyGroup.add(leftWing, rightWing);
+
+      // 24K Gold Sculpted Center Figure / Column
+      const goldMetalMat = new THREE.MeshStandardMaterial({
+        color: 0xffd700,
+        metalness: 0.94,
+        roughness: 0.16,
+        emissive: 0x78350f,
+        emissiveIntensity: 0.3
+      });
+      const goldColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.55, 2.7, 20), goldMetalMat);
+      goldColumn.position.y = 1.15;
+      trophyGroup.add(goldColumn);
+
+      // Crowning 3D Embossed Golden Filigree Basketball (Mirrors Golden Apple + ROTY Ball)
+      const goldFiligreeTex = build3DBasketballTextures(THREE, 'GOLDEN_FILIGREE');
+      const crownBall = new THREE.Mesh(
+        new THREE.SphereGeometry(1.65, 48, 36),
+        new THREE.MeshStandardMaterial({
+          map: goldFiligreeTex.map,
+          bumpMap: goldFiligreeTex.bumpMap,
+          bumpScale: 0.08,
+          roughness: 0.2,
+          metalness: 0.9
+        })
+      );
+      crownBall.position.y = 3.55;
+      trophyGroup.add(crownBall);
+
+      // Silver Gyroscopic Ring around the Trophy Crown
+      const silverRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.35, 0.09, 16, 64),
+        new THREE.MeshStandardMaterial({ color: 0xc4ced4, metalness: 0.95, roughness: 0.12 })
+      );
+      silverRing.position.y = 3.55;
+      silverRing.rotation.x = Math.PI / 3;
+      trophyGroup.add(silverRing);
+
+      scene.add(trophyGroup);
+
+      // --- 52 SCULPTED 3D BASKETBALLS (SILVER, BLACK & CLASSIC FIESTA TEAL/PINK/YELLOW) ---
+      const silverTex = build3DBasketballTextures(THREE, 'SILVER_SPURS');
+      const blackTex = build3DBasketballTextures(THREE, 'BLACK_SPURS');
+      const fiestaTex = build3DBasketballTextures(THREE, 'FIESTA_CLASSIC');
+
+      const matSilver = new THREE.MeshStandardMaterial({
+        map: silverTex.map, bumpMap: silverTex.bumpMap, bumpScale: 0.08, roughness: 0.28, metalness: 0.72
+      });
+      const matBlack = new THREE.MeshStandardMaterial({
+        map: blackTex.map, bumpMap: blackTex.bumpMap, bumpScale: 0.08, roughness: 0.34, metalness: 0.55
+      });
+      const matFiesta = new THREE.MeshStandardMaterial({
+        map: fiestaTex.map, bumpMap: fiestaTex.bumpMap, bumpScale: 0.08, roughness: 0.36, metalness: 0.22
+      });
+
+      const BALL_COUNT = 52;
+      const sphereGeo = new THREE.SphereGeometry(0.98, 28, 20);
+      const swarm: Array<{ mesh: any; vy: number; vx: number; vz: number; floorY: number }> = [];
+
+      for (let i = 0; i < BALL_COUNT; i++) {
+        const mats = [matSilver, matBlack, matFiesta];
+        const mesh = new THREE.Mesh(sphereGeo, mats[i % mats.length]);
+        const scale = 0.65 + Math.random() * 0.52;
+        mesh.scale.set(scale, scale, scale);
+        // Keep center lane clear for Trophy Monument
+        const side = i % 2 === 0 ? 1 : -1;
+        mesh.position.set(
+          side * (4.5 + Math.random() * 14),
+          10 + Math.random() * 42,
+          (Math.random() - 0.5) * 26
+        );
+        scene.add(mesh);
+
+        swarm.push({
+          mesh,
+          vy: -Math.random() * 0.14,
+          vx: (Math.random() - 0.5) * 0.05,
+          vz: (Math.random() - 0.5) * 0.05,
+          floorY: -4 + 0.98 * scale
+        });
+      }
+
+      let t = 0;
+      const animate = () => {
+        if (isCancelled) return;
+        t += 0.015;
+
+        trophyGroup.position.y = 2.2 + Math.sin(t * 1.3) * 0.25;
+        crownBall.rotation.y += 0.014;
+        silverRing.rotation.z += 0.02;
+        silverRing.rotation.y += 0.012;
+
+        camera.position.x = Math.sin(t * 0.25) * 2.8;
+        camera.lookAt(0, 4.2, 0);
+
+        swarm.forEach((b, idx) => {
+          b.vy -= 0.018;
+          b.mesh.position.y += b.vy;
+          b.mesh.position.x += b.vx;
+          b.mesh.position.z += b.vz;
+          b.mesh.rotation.x += 0.032;
+          b.mesh.rotation.y += 0.042;
+
+          if (b.mesh.position.y <= b.floorY) {
+            b.mesh.position.y = b.floorY;
+            b.vy = -b.vy * 0.72;
+            if (idx < 3 && Math.abs(b.vy) > 0.2) playSound('thump');
+          }
+
+          if (Math.abs(b.mesh.position.x) > 21) b.vx = -b.vx * 0.85;
+          if (Math.abs(b.mesh.position.z) > 15) b.vz = -b.vz * 0.85;
+
+          if (b.mesh.position.y <= b.floorY + 0.08 && Math.abs(b.vy) < 0.04) {
+            const side = idx % 2 === 0 ? 1 : -1;
+            b.mesh.position.y = 30 + Math.random() * 18;
+            b.mesh.position.x = side * (4.5 + Math.random() * 14);
+            b.mesh.position.z = (Math.random() - 0.5) * 22;
+            b.vy = -0.05;
+          }
+        });
+
+        renderer.render(scene, camera);
+        animFrameId = requestAnimationFrame(animate);
+      };
+
+      animate();
+
+      const onResize = () => {
+        if (!container) return;
+        const w = container.clientWidth || window.innerWidth;
+        const h = container.clientHeight || window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      };
+      window.addEventListener('resize', onResize);
+    };
+
+    if (!(window as any).THREE) {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      script.async = true;
+      script.onload = () => initTrophyScene();
+      document.body.appendChild(script);
+    } else {
+      initTrophyScene();
+    }
+
+    return () => {
+      isCancelled = true;
+      cancelAnimationFrame(animFrameId);
+    };
+  }, [appStage]);
+
+  // =========================================================================
+  // S-CURVE GOLDEN SMOKE RIBBONS & EMBERS (SHARED BY TROPHY REVEAL & CARDS)
+  // =========================================================================
+  useEffect(() => {
+    if (appStage !== 'TROPHY_REVEAL' && appStage !== 'ROSTER_CARDS') return;
+
+    const canvas = smokeCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animId: number;
+    const width = (canvas.width = window.innerWidth);
+    const height = (canvas.height = window.innerHeight);
+
+    const motes = Array.from({ length: 34 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vy: -0.25 - Math.random() * 0.4,
+      r: 1.2 + Math.random() * 2.2,
+      alpha: 0.35 + Math.random() * 0.6
+    }));
+
+    let phase = 0;
+    const renderSmokeAndEmbers = () => {
+      ctx.clearRect(0, 0, width, height);
+      phase += 0.015;
+
+      // Left & Right S-Curve Golden Smoke Ribbons (Mirrors 36 Candles Screenshot)
+      const drawRibbon = (baseX: number, dir: number) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(baseX, height);
+        for (let y = height; y >= 0; y -= 25) {
+          const wave = Math.sin(y * 0.009 + phase) * 26 * dir;
+          ctx.lineTo(baseX + wave, y);
+        }
+        ctx.strokeStyle = 'rgba(245, 196, 81, 0.14)';
+        ctx.lineWidth = 28;
+        ctx.lineCap = 'round';
+        ctx.filter = 'blur(12px)';
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawRibbon(24, 1);
+      drawRibbon(width - 24, -1);
+
+      // Rising Golden Bokeh Dust Motes
+      motes.forEach(m => {
+        m.y += m.vy;
+        if (m.y < 0) m.y = height;
+        ctx.fillStyle = `rgba(253, 224, 71, ${m.alpha})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      animId = requestAnimationFrame(renderSmokeAndEmbers);
+    };
+
+    renderSmokeAndEmbers();
+    return () => cancelAnimationFrame(animId);
+  }, [appStage]);
+
+  // =========================================================================
+  // PHASE 3: REAL-TIME 3D WEBGL BASKETBALL HOOP & SHOT ARC IN STRIKE HUD
+  // =========================================================================
+  useEffect(() => {
+    if (appStage !== 'ACTIVE_APP' || activeHub !== 'TASKS') return;
+
+    let isCancelled = false;
+    let animId: number;
+
+    const initHoopScene = () => {
+      const THREE = (window as any).THREE;
+      if (!THREE || !hoopThreeRef.current) return;
+
+      const container = hoopThreeRef.current;
+      const w = container.clientWidth || 180;
+      const h = container.clientHeight || 112;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+      camera.position.set(0, 1.35, 6.2);
+      camera.lookAt(0, 0.75, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.35;
+
+      while (container.firstChild) container.removeChild(container.firstChild);
+      container.appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+      const keyLight = new THREE.SpotLight(0xffffff, 12, 30, Math.PI / 3, 0.4);
+      keyLight.position.set(-4, 7, 6);
+      scene.add(keyLight);
+
+      const backboardGroup = new THREE.Group();
+      backboardGroup.position.set(0, 1.45, -0.7);
+
+      const glassMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 2.05, 0.12),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xe2e8f0,
+          transparent: true,
+          opacity: 0.24,
+          roughness: 0.1,
+          metalness: 0.2
+        })
+      );
+      backboardGroup.add(glassMesh);
+
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0xc4ced4, metalness: 0.9, roughness: 0.2 });
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 0.16), frameMat);
+      topBar.position.y = 1.02;
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.08, 0.16), frameMat);
+      botBar.position.y = -1.02;
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 0.16), frameMat);
+      leftBar.position.x = -1.72;
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 0.16), frameMat);
+      rightBar.position.x = 1.72;
+      backboardGroup.add(topBar, botBar, leftBar, rightBar);
+
+      const sqMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const sqTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.14), sqMat);
+      sqTop.position.set(0, 0.15, 0);
+      const sqBot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.14), sqMat);
+      sqBot.position.set(0, -0.62, 0);
+      const sqL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.8, 0.14), sqMat);
+      sqL.position.set(-0.52, -0.23, 0);
+      const sqR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.8, 0.14), sqMat);
+      sqR.position.set(0.52, -0.23, 0);
+      backboardGroup.add(sqTop, sqBot, sqL, sqR);
+
+      scene.add(backboardGroup);
+
+      const rimGroup = new THREE.Group();
+      rimGroup.position.set(0, 0.82, 0.18);
+
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xea580c,
+        metalness: 0.65,
+        roughness: 0.25,
+        emissive: 0x7c2d12,
+        emissiveIntensity: 0.3
+      });
+      const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.065, 16, 40), rimMat);
+      rimTorus.rotation.x = Math.PI / 2;
+      rimGroup.add(rimTorus);
+
+      const netGeo = new THREE.CylinderGeometry(0.66, 0.44, 0.88, 16, 4, true);
+      const netMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.72
+      });
+      const netMesh = new THREE.Mesh(netGeo, netMat);
+      netMesh.position.y = -0.46;
+      rimGroup.add(netMesh);
+
+      scene.add(rimGroup);
+
+      const ballTextures = build3DBasketballTextures(THREE, 'PRO_ORANGE');
+      const shotBall = new THREE.Mesh(
+        new THREE.SphereGeometry(0.44, 32, 24),
+        new THREE.MeshStandardMaterial({
+          map: ballTextures.map,
+          bumpMap: ballTextures.bumpMap,
+          bumpScale: 0.05,
+          roughness: 0.35,
+          metalness: 0.15
+        })
+      );
+      shotBall.visible = false;
+      scene.add(shotBall);
+
+      const sparkGeo = new THREE.SphereGeometry(0.06, 8, 8);
+      const sparks: Array<{ mesh: any; vx: number; vy: number; vz: number; life: number }> = [];
+
+      let activeShot: { type: 'swish' | 'brick'; progress: number; burstDone: boolean } | null = null;
+
+      shotTriggerRef.current = (type: 'swish' | 'brick') => {
+        activeShot = { type, progress: 0, burstDone: false };
+        shotBall.visible = true;
+        shotBall.position.set(0, -1.6, 3.6);
+      };
+
+      const spawn3DBurst = (isSwish: boolean) => {
+        const palette = isSwish ? [0xffcd00, 0xffffff, 0x00b2a9] : [0xef426f, 0xf97316, 0xffffff];
+        for (let i = 0; i < 28; i++) {
+          const mat = new THREE.MeshBasicMaterial({ color: palette[i % palette.length] });
+          const m = new THREE.Mesh(sparkGeo, mat);
+          m.position.set(0, 0.82, 0.18);
+          scene.add(m);
+          sparks.push({
+            mesh: m,
+            vx: (Math.random() - 0.5) * 0.18,
+            vy: Math.random() * 0.16 + 0.04,
+            vz: (Math.random() - 0.5) * 0.18,
+            life: 1.0
+          });
+        }
+      };
+
+      const animateHoop = () => {
+        if (isCancelled) return;
+        netMesh.rotation.y += 0.005;
+
+        if (activeShot) {
+          activeShot.progress += 0.032;
+          const p = activeShot.progress;
+
+          shotBall.rotation.x -= 0.18;
+          shotBall.rotation.z += 0.06;
+
+          if (activeShot.type === 'swish') {
+            if (p <= 1.0) {
+              const z = 3.6 * (1 - p) + 0.18 * p;
+              const y = -1.6 * (1 - p) + 0.82 * p + Math.sin(p * Math.PI) * 2.35;
+              shotBall.position.set(0, y, z);
+
+              if (p > 0.78 && !activeShot.burstDone) {
+                activeShot.burstDone = true;
+                spawn3DBurst(true);
+                netMesh.scale.set(1.22, 0.82, 1.22);
+              }
+            } else if (p <= 1.45) {
+              const dropP = (p - 1.0) / 0.45;
+              shotBall.position.set(0, 0.82 - dropP * 2.4, 0.18);
+              netMesh.scale.lerp(new THREE.Vector3(1, 1, 1), 0.15);
+            } else {
+              shotBall.visible = false;
+              activeShot = null;
+            }
+          } else {
+            if (p <= 0.85) {
+              const tNorm = p / 0.85;
+              const z = 3.6 * (1 - tNorm) + 0.78 * tNorm;
+              const y = -1.6 * (1 - tNorm) + 0.88 * tNorm + Math.sin(tNorm * Math.PI) * 2.2;
+              shotBall.position.set(0, y, z);
+            } else if (p <= 1.45) {
+              if (!activeShot.burstDone) {
+                activeShot.burstDone = true;
+                spawn3DBurst(false);
+                rimGroup.position.z = 0.26;
+              }
+              const rebP = (p - 0.85) / 0.6;
+              shotBall.position.set(rebP * 1.4, 0.88 + Math.sin(rebP * Math.PI) * 0.7 - rebP * 2.2, 0.78 + rebP * 1.8);
+              rimGroup.position.z += (0.18 - rimGroup.position.z) * 0.2;
+            } else {
+              shotBall.visible = false;
+              activeShot = null;
+            }
+          }
+        }
+
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.mesh.position.x += s.vx;
+          s.mesh.position.y += s.vy;
+          s.mesh.position.z += s.vz;
+          s.vy -= 0.01;
+          s.life -= 0.035;
+          s.mesh.scale.setScalar(Math.max(0.01, s.life));
+          if (s.life <= 0) {
+            scene.remove(s.mesh);
+            sparks.splice(i, 1);
+          }
+        }
+
+        renderer.render(scene, camera);
+        animId = requestAnimationFrame(animateHoop);
+      };
+
+      animateHoop();
+    };
+
+    if (!(window as any).THREE) {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      script.async = true;
+      script.onload = () => initHoopScene();
+      document.body.appendChild(script);
+    } else {
+      initHoopScene();
+    }
+
+    return () => {
+      isCancelled = true;
+      cancelAnimationFrame(animId);
+    };
+  }, [appStage, activeHub]);
+
+  // --- HORIZONTAL RIGHT-TO-LEFT TOUCH/MOUSE DRAG CARD CONTROLS ---
+  const CARD_STEP_PX = 215;
+
+  const handleCardDragStart = (clientX: number) => {
+    dragStartXRef.current = clientX;
+    dragBaseOffsetRef.current = cardOffset;
+    setIsDraggingCard(true);
+  };
+
+  const handleCardDragMove = (clientX: number) => {
+    if (dragStartXRef.current === null) return;
+    const deltaX = clientX - dragStartXRef.current;
+    const rawIndex = dragBaseOffsetRef.current - deltaX / CARD_STEP_PX;
+    const clamped = Math.max(-0.35, Math.min(activeRoster.length - 0.65, rawIndex));
+    setCardOffset(clamped);
+
+    const nearest = Math.max(0, Math.min(activeRoster.length - 1, Math.round(clamped)));
+    if (activeRoster[nearest] && activeRoster[nearest].id !== currentUserId) {
+      setCurrentUserId(activeRoster[nearest].id);
+      setSelectedLoginShift(activeRoster[nearest].shift);
+      playSound('click');
+      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(8);
+    }
+  };
+
+  const handleCardDragEnd = () => {
+    if (dragStartXRef.current === null) return;
+    dragStartXRef.current = null;
+    setIsDraggingCard(false);
+    const snapped = Math.max(0, Math.min(activeRoster.length - 1, Math.round(cardOffset)));
+    setCardOffset(snapped);
+    dragBaseOffsetRef.current = snapped;
+
+    if (activeRoster[snapped]) {
+      setCurrentUserId(activeRoster[snapped].id);
+      setSelectedLoginShift(activeRoster[snapped].shift);
+    }
+  };
+
+  const selectCardByIndex = (idx: number) => {
+    const clamped = Math.max(0, Math.min(activeRoster.length - 1, idx));
+    setCardOffset(clamped);
+    dragBaseOffsetRef.current = clamped;
+    if (activeRoster[clamped]) {
+      setCurrentUserId(activeRoster[clamped].id);
+      setSelectedLoginShift(activeRoster[clamped].shift);
+      playSound('click');
+    }
+  };
+
+  // --- CREW CHECK-IN HANDLERS ---
+  const handleCrewCheckIn = (memberId: string, shiftBlock: ShiftBlock) => {
+    const targetMember = activeRoster.find(m => m.id === memberId);
+    setActiveRoster(prev =>
+      prev.map(m =>
+        m.id === memberId ? { ...m, shift: shiftBlock, isOnFloor: true } : m
+      )
+    );
+    setCurrentUserId(memberId);
+    if (targetMember) {
+      logAudit('CHECKED IN', `${shiftBlock} SHIFT FLOOR`);
+    }
+    playSound('enter');
+  };
+
+  const toggleMemberCheckInStatus = (memberId: string, shiftOverride?: ShiftBlock) => {
+    setActiveRoster(prev =>
+      prev.map(m => {
+        if (m.id !== memberId) return m;
+        const nextFloor = shiftOverride ? true : !m.isOnFloor;
+        return {
+          ...m,
+          shift: shiftOverride || m.shift,
+          isOnFloor: nextFloor
+        };
+      })
+    );
+    playSound('click');
+  };
+
+  // --- FLOOR COMMS HANDLER ---
+  const handleSendFloorMessage = (presetMsg?: string) => {
+    const body = (presetMsg || chatInput).trim();
+    if (!body) return;
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    setFloorMessages(prev => [
+      ...prev,
+      {
+        id: `msg-${Date.now()}`,
+        sender: currentUser.name,
+        role: currentUser.role,
+        shift: currentUser.shift,
+        text: body,
+        timestamp: timeStr,
+        isLead: currentUser.role === 'LEAD' || currentUser.role === 'MANAGEMENT'
+      }
+    ]);
+    if (!presetMsg) setChatInput('');
+    playSound('click');
+  };
+
+  // --- TASK & PRESET ACTIONS ---
+  const handleAssignTask = (task: TaskItem, member: CrewMember) => {
+    setEventsDatabase(prev => {
+      const dayData = prev[activeDateKey] || currentEvent;
+      const updated = dayData.tasks.map(t => 
+        t.id === task.id ? { ...t, assignedTo: member.name, assignedShift: member.shift, status: 'claimed' as const } : t
+      );
+      return { ...prev, [activeDateKey]: { ...dayData, tasks: updated } };
+    });
+    logAudit('CLAIMED', task.roomTag || task.text.slice(0, 28));
+    setShowAssignModal(false);
+    playSound('click');
+  };
+
+  const markSwish = (task: TaskItem) => {
+    setEventsDatabase(prev => {
+      const dayData = prev[activeDateKey] || currentEvent;
+      const updated = dayData.tasks.map(t => 
+        t.id === task.id ? { ...t, status: 'completed' as const } : t
+      );
+      return { ...prev, [activeDateKey]: { ...dayData, tasks: updated } };
+    });
+    playSound('swish');
+    if (shotTriggerRef.current) shotTriggerRef.current('swish');
+    logAudit('SWISHED', task.roomTag || task.text.slice(0, 28));
+  };
+
+  const markClank = (task: TaskItem) => {
+    setEventsDatabase(prev => {
+      const dayData = prev[activeDateKey] || currentEvent;
+      const updated = dayData.tasks.map(t => 
+        t.id === task.id ? { ...t, status: 'missed' as const } : t
+      );
+      return { ...prev, [activeDateKey]: { ...dayData, tasks: updated } };
+    });
+    playSound('brick');
+    if (shotTriggerRef.current) shotTriggerRef.current('brick');
+    logAudit('CLANKED', task.roomTag || task.text.slice(0, 28));
+  };
+
+  const toggleStrikeTask = (task: TaskItem) => {
+    const isCancelled = task.status === 'cancelled';
+    setEventsDatabase(prev => {
+      const dayData = prev[activeDateKey] || currentEvent;
+      const updated = dayData.tasks.map(t => {
+        if (t.id !== task.id) return t;
+        return {
+          ...t,
+          status: isCancelled ? ('open' as const) : ('cancelled' as const),
+          modNote: isCancelled ? undefined : 'STRUCK BY MGMT • OVERRIDE'
+        };
+      });
+      return { ...prev, [activeDateKey]: { ...dayData, tasks: updated } };
+    });
+    logAudit(isCancelled ? 'RESTORED' : 'STRUCK', task.roomTag || task.text.slice(0, 28));
+    playSound('click');
+  };
+
+  const openEditTaskModal = (task: TaskItem) => {
+    setEditingTask(task);
+    setEditTaskText(task.text);
+    setEditTaskModNote(task.modNote || 'UPPER MGMT CHANGE');
+    setEditTaskDept(task.dept);
+  };
+
+  const saveTaskEdit = () => {
+    if (!editingTask || !editTaskText.trim()) return;
+    setEventsDatabase(prev => {
+      const dayData = prev[activeDateKey] || currentEvent;
+      const updated = dayData.tasks.map(t =>
+        t.id === editingTask.id
+          ? {
+              ...t,
+              text: editTaskText.toUpperCase(),
+              dept: editTaskDept,
+              modNote: editTaskModNote.trim() ? editTaskModNote.toUpperCase() : undefined
+            }
+          : t
+      );
+      return { ...prev, [activeDateKey]: { ...dayData, tasks: updated } };
+    });
+    logAudit('EDITED', editingTask.roomTag || editTaskText.slice(0, 28));
+    setEditingTask(null);
+    playSound('click');
+  };
+
+  const handleDeployPreset = (preset: PresetTemplate) => {
+    const targetKey = `${uploadSelectedYear}-${uploadSelectedMonth}-${uploadSelectedDay}`;
+    const newItems: TaskItem[] = preset.items.map((item, idx) => ({
+      id: `preset-${Date.now()}-${idx}`,
+      level: preset.level,
+      text: item.text,
+      assignedTo: item.dept === 'GREG / FURNITURE' ? 'GREG (FURNITURE LEAD)' : null,
+      assignedShift: item.dept === 'GREG / FURNITURE' ? 'MID' : undefined,
+      status: item.cancelled ? 'cancelled' : item.dept === 'GREG / FURNITURE' ? 'claimed' : 'open',
+      time: 'PRESET PACK',
+      dept: item.dept,
+      roomTag: preset.roomTag,
+      modNote: item.cancelled ? 'STRUCK ON SPEC' : undefined
+    }));
+
+    setEventsDatabase(prev => {
+      const existing = prev[targetKey] || {
+        id: `evt-${targetKey}`,
+        dateKey: targetKey,
+        title: `ARENA SHIFT: ${uploadSelectedDay} ${MONTH_NAMES[uploadSelectedMonth]}`,
+        config: 'CONCERT',
+        isHome: true,
+        time: '7:00 PM',
+        resultOrTime: '7:00 PM',
+        leads: 'Shift Lead On Duty',
+        tasks: []
+      };
+      return {
+        ...prev,
+        [targetKey]: {
+          ...existing,
+          tasks: [...newItems, ...existing.tasks]
+        }
+      };
+    });
+
+    logAudit('DEPLOYED PACK', preset.title.slice(0, 28));
+    setSelectedDay(uploadSelectedDay);
+    setSelectedMonth(uploadSelectedMonth);
+    setSelectedYear(uploadSelectedYear);
+    setSelectedLevel(preset.level);
+    setActiveHub('TASKS');
+    setShowUploadModal(false);
+    playSound('swish');
+  };
+
+  const handleDeployCustomBrief = () => {
+    if (!briefTextInput.trim()) return;
+    const targetKey = `${uploadSelectedYear}-${uploadSelectedMonth}-${uploadSelectedDay}`;
+    const lines = briefTextInput.split('\n').filter(l => l.trim().length > 0);
+    const newItems: TaskItem[] = lines.map((line, idx) => {
+      const clean = line.replace(/^[-•*]\s*/, '').trim().toUpperCase();
+      const autoGreg = clean.includes('COUCH') || clean.includes('LOVESEAT') || clean.includes('LOUNGE') || clean.includes('GREG');
+      const resolvedDept: DeptOwner = autoGreg ? 'GREG / FURNITURE' : targetUploadDept;
+      return {
+        id: `task-${Date.now()}-${idx}`,
+        level: targetUploadLevel,
+        text: clean,
+        assignedTo: resolvedDept === 'GREG / FURNITURE' ? 'GREG (FURNITURE LEAD)' : null,
+        assignedShift: resolvedDept === 'GREG / FURNITURE' ? 'MID' : undefined,
+        status: resolvedDept === 'GREG / FURNITURE' ? 'claimed' : 'open',
+        time: 'MGMT DISPATCH',
+        dept: resolvedDept,
+        roomTag: targetRoomTag.trim() ? targetRoomTag.toUpperCase() : undefined,
+        modNote: 'CUSTOM MGMT REQUEST'
+      };
+    });
+
+    setEventsDatabase(prev => {
+      const existing = prev[targetKey] || {
+        id: `evt-${targetKey}`,
+        dateKey: targetKey,
+        title: `ARENA SHIFT: ${uploadSelectedDay} ${MONTH_NAMES[uploadSelectedMonth]}`,
+        config: 'CLASSIC COURT',
+        isHome: true,
+        time: '7:00 PM',
+        resultOrTime: '7:00 PM',
+        leads: 'Shift Lead On Duty',
+        tasks: []
+      };
+      return {
+        ...prev,
+        [targetKey]: {
+          ...existing,
+          tasks: [...newItems, ...existing.tasks]
+        }
+      };
+    });
+
+    logAudit('DISPATCHED', `${newItems.length} TASKS TO ${targetUploadLevel}`);
+    setSelectedDay(uploadSelectedDay);
+    setSelectedMonth(uploadSelectedMonth);
+    setSelectedYear(uploadSelectedYear);
+    setSelectedLevel(targetUploadLevel);
+    setActiveHub('TASKS');
+    setBriefTextInput('');
+    setTargetRoomTag('');
+    setShowUploadModal(false);
+    playSound('swish');
+  };
+
+  const handleSaveNewPreset = () => {
+    if (!newPresetTitle.trim() || !newPresetLines.trim()) return;
+    const lines = newPresetLines.split('\n').filter(l => l.trim().length > 0);
+    const created: PresetTemplate = {
+      id: `custom-preset-${Date.now()}`,
+      title: newPresetTitle.toUpperCase(),
+      category: newPresetCategory,
+      level: newPresetLevel,
+      dept: newPresetDept,
+      roomTag: newPresetRoom.trim() ? newPresetRoom.toUpperCase() : undefined,
+      items: lines.map(l => ({
+        text: l.replace(/^[-•*]\s*/, '').trim().toUpperCase(),
+        dept: newPresetDept
+      }))
+    };
+
+    setPresets(prev => [created, ...prev]);
+    setNewPresetTitle('');
+    setNewPresetRoom('');
+    setNewPresetLines('');
+    setDispatchTab('PRESETS');
+    playSound('swish');
+  };
+
+  const handleCreateNewEvent = () => {
+    if (!newEventTitle.trim()) return;
+    const targetKey = `${selectedYear}-${selectedMonth}-${selectedDay}`;
+    const created: CalendarEvent = {
+      id: `evt-${Date.now()}`,
+      dateKey: targetKey,
+      title: newEventTitle.toUpperCase(),
+      config: newEventConfig,
+      isHome: false,
+      time: newEventTime,
+      resultOrTime: newEventTime,
+      leads: newEventLeads,
+      tasks: []
+    };
+    setEventsDatabase(prev => ({ ...prev, [targetKey]: created }));
+    setNewEventTitle('');
+    setShowAddEventModal(false);
+  };
+
+  const handleAddSub = () => {
+    if (!newSubName.trim()) return;
+    const newId = `sub-${Date.now()}`;
+    setActiveRoster(prev => [
+      { id: newId, name: newSubName.toUpperCase(), role: 'CREW', category: 'CREW', shift: newSubShift, isOnFloor: true },
+      ...prev
+    ]);
+    setCardOffset(0);
+    dragBaseOffsetRef.current = 0;
+    setCurrentUserId(newId);
+    logAudit('CHECKED IN SUB', `${newSubName.toUpperCase()} (${newSubShift})`);
+    setNewSubName('');
+    setShowSubModal(false);
+    playSound('enter');
+  };
+
+  const daysInCurrentMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
+  const firstDayOfMonthIndex = new Date(selectedYear, selectedMonth, 1).getDay();
+
+  // =========================================================================
+  // STAGE 1A: 3D SPURS GOLD & SILVER VAULT BOX TRIGGER (MIRRORS GOLD BOX)
+  // =========================================================================
+  if (appStage === 'VAULT_TRIGGER') {
+    return (
+      <div
+        onClick={() => {
+          playSound('enter');
+          setAppStage('TROPHY_REVEAL');
+        }}
+        className="fixed inset-0 z-50 bg-[#020303] text-white flex flex-col items-center justify-between cursor-pointer select-none overflow-hidden"
+      >
+        <div ref={vaultThreeRef} className="absolute inset-0 z-10 pointer-events-none" />
+
+        {/* Top Skip / Quick Enter Pill */}
+        <div className="relative z-20 w-full flex justify-between items-center px-6 pt-12">
+          <span className="text-[10px] font-black tracking-[0.3em] text-[#C4CED4] uppercase">
+            FROST BANK CENTER
+          </span>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setAppStage('ROSTER_CARDS');
+            }}
+            className="px-4 py-1.5 rounded-xl bg-black/60 border border-amber-400/50 text-amber-300 text-xs font-bold tracking-wider hover:bg-amber-400 hover:text-black transition"
+          >
+            Skip
+          </button>
+        </div>
+
+        {/* Lower Prompt Caption (Mirrors "Tap the gold box to open") */}
+        <div className="relative z-20 mb-20 text-center px-4 pointer-events-none">
+          <span className="text-[11px] font-black tracking-[0.32em] text-amber-400 uppercase block mb-2">
+            SAN ANTONIO SPURS &bull; ARENA OPS PULSE
+          </span>
+          <p className="text-xl italic font-serif text-amber-100/95 tracking-wide drop-shadow-[0_0_15px_rgba(245,158,11,0.5)]">
+            Tap the Spurs vault to open
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STAGE 1B: 3D ROTY TROPHY + "GO [U-SPUR] GO" POSTER CREST + 52-BALL SWARM
+  // =========================================================================
+  if (appStage === 'TROPHY_REVEAL') {
+    return (
+      <div
+        onClick={() => {
+          playSound('enter');
+          setAppStage('ROSTER_CARDS');
+        }}
+        className="fixed inset-0 z-50 bg-[#020303] text-white flex flex-col items-center justify-between cursor-pointer select-none overflow-hidden"
+      >
+        {/* Three.js 3D Trophy & Basketball Swarm */}
+        <div ref={trophyThreeRef} className="absolute inset-0 z-10 pointer-events-none" />
+
+        {/* S-Curve Golden Smoke Ribbons & Bokeh Embers */}
+        <canvas ref={smokeCanvasRef} className="absolute inset-0 z-15 pointer-events-none" />
+
+        {/* Top Bar with Replay Vault Button (Mirrors "Replay Gold Box") */}
+        <div className="relative z-20 w-full flex justify-between items-center px-5 pt-12">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setAppStage('VAULT_TRIGGER');
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/70 border border-amber-400/60 text-amber-200 text-xs font-bold backdrop-blur-md hover:bg-amber-400 hover:text-black transition"
+          >
+            <RotateCcw size={13} /> Replay Vault
+          </button>
+
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/70 border border-[#C4CED4]/40 text-[10px] font-black uppercase text-[#C4CED4]">
+            <Trophy size={12} className="text-amber-400" /> CHAMPIONSHIP STANDARD
+          </div>
+        </div>
+
+        {/* Center "GO [U-SPUR] GO" Poster Crest & Floating Zone Vignettes */}
+        <div className="relative z-20 flex flex-col items-center justify-between h-full py-6 pointer-events-none">
+          <SpursGoGoPosterCrest />
+
+          {/* Floating Translucent Arena Cards (Mirrors Floating Photos in 36 Candles) */}
+          <div className="w-full max-w-sm flex justify-between px-2 my-auto opacity-85">
+            <div className="px-3 py-2 rounded-2xl bg-white/5 border border-[#C4CED4]/30 backdrop-blur-md -rotate-6 shadow-xl">
+              <span className="text-[9px] font-black text-[#00B2A9] block">EVENT LEVEL</span>
+              <span className="text-[10px] font-bold text-white">COURT &amp; VOMS</span>
+            </div>
+            <div className="px-3 py-2 rounded-2xl bg-white/5 border border-amber-400/30 backdrop-blur-md rotate-6 shadow-xl">
+              <span className="text-[9px] font-black text-[#FFCD00] block">BOH / STAR RMS</span>
+              <span className="text-[10px] font-bold text-white">LOCKER &amp; B44</span>
+            </div>
+          </div>
+
+          {/* Bottom Enter Pill (Mirrors "Touch Golden Apple to Enter") */}
+          <div className="mb-8 text-center">
+            <div className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-gradient-to-r from-amber-300/25 via-amber-400/35 to-amber-300/25 border border-amber-300/80 backdrop-blur-md shadow-[0_0_35px_rgba(245,158,11,0.55)]">
+              <Sparkles size={16} className="text-amber-300 animate-pulse" />
+              <span className="text-xs font-black tracking-widest text-amber-100 uppercase">
+                Touch Trophy to Enter Crew Check-In
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STAGE 2: HORIZONTAL RIGHT-TO-LEFT TOUCH-DRAG CREW CHECK-IN CARDS
+  // =========================================================================
+  if (appStage === 'ROSTER_CARDS') {
+    const activeIndex = Math.max(0, Math.min(activeRoster.length - 1, Math.round(cardOffset)));
+
+    return (
+      <div className="relative min-h-screen bg-[#020303] text-white font-sans overflow-hidden select-none flex flex-col items-center justify-between py-8 px-4">
+        <canvas ref={smokeCanvasRef} className="absolute inset-0 pointer-events-none z-0" />
+
+        {/* Center Court Floor Lines */}
+        <div className="absolute inset-0 pointer-events-none flex items-center justify-center opacity-25 z-0">
+          <svg viewBox="0 0 600 600" className="w-[500px] h-[500px]">
+            <circle cx="300" cy="300" r="220" fill="none" stroke="rgba(196, 206, 212, 0.35)" strokeWidth="1.5" strokeDasharray="6 6" />
+            <circle cx="300" cy="300" r="140" fill="none" stroke="rgba(255, 255, 255, 0.18)" strokeWidth="2" />
+            <line x1="300" y1="20" x2="300" y2="580" stroke="rgba(255, 255, 255, 0.12)" strokeWidth="1.5" />
+          </svg>
+        </div>
+
+        {/* Top Header */}
+        <div className="text-center z-20">
+          <span className="text-[11px] font-black uppercase tracking-[0.3em] text-[#C4CED4] block mb-1">
+            FROST BANK CENTER &bull; CREW CHECK-IN
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-black italic tracking-tight text-white uppercase">
+            SELECT PLAYER CARD
+          </h2>
+          <p className="text-[11px] font-bold text-[#A1A1AA] uppercase mt-0.5 flex items-center justify-center gap-1.5">
+            <ChevronLeft size={14} className="text-white" />
+            SWIPE RIGHT TO LEFT TO BROWSE ROSTER
+            <ChevronRight size={14} className="text-white" />
+          </p>
+        </div>
+
+        {/* Horizontal Touch-Drag Sliding Card Track */}
+        <div
+          className="relative w-full max-w-md h-80 flex items-center justify-center cursor-grab active:cursor-grabbing z-10 touch-pan-y"
+          style={{ perspective: '1200px' }}
+          onTouchStart={(e) => handleCardDragStart(e.touches[0].clientX)}
+          onTouchMove={(e) => handleCardDragMove(e.touches[0].clientX)}
+          onTouchEnd={handleCardDragEnd}
+          onMouseDown={(e) => handleCardDragStart(e.clientX)}
+          onMouseMove={(e) => handleCardDragMove(e.clientX)}
+          onMouseUp={handleCardDragEnd}
+          onMouseLeave={handleCardDragEnd}
+        >
+          <div className="absolute inset-y-0 left-0 w-14 bg-gradient-to-r from-[#020303] via-[#020303]/75 to-transparent pointer-events-none z-30" />
+          <div className="absolute inset-y-0 right-0 w-14 bg-gradient-to-l from-[#020303] via-[#020303]/75 to-transparent pointer-events-none z-30" />
+
+          {activeRoster.map((member, idx) => {
+            const diff = idx - cardOffset;
+            const absDiff = Math.abs(diff);
+            if (absDiff > 3.2) return null;
+
+            const isCenter = absDiff < 0.45;
+            const translateX = diff * 210;
+            const translateZ = -absDiff * 110;
+            const rotateY = Math.max(-35, Math.min(35, -diff * 18));
+            const scale = isCenter ? 1.04 : Math.max(0.78, 1 - absDiff * 0.1);
+            const opacity = Math.max(0.18, 1 - absDiff * 0.34);
+            const blurPx = isCenter ? 0 : Math.min(4, absDiff * 1.6);
+
+            return (
+              <div
+                key={member.id}
+                onClick={() => {
+                  if (!isDraggingCard && !isCenter) selectCardByIndex(idx);
+                }}
+                style={{
+                  transform: `translate3d(${translateX}px, 0px, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
+                  opacity,
+                  filter: `blur(${blurPx}px)`,
+                  zIndex: Math.round(30 - absDiff * 5),
+                  transition: isDraggingCard ? 'none' : 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease, filter 0.32s ease'
+                }}
+                className={`absolute w-56 h-72 rounded-3xl p-5 flex flex-col items-center justify-between text-center border-2 backdrop-blur-md ${
+                  isCenter
+                    ? 'bg-gradient-to-b from-[#181B20] via-[#0C0E12] to-[#050608] border-[#C4CED4] shadow-[0_0_40px_rgba(196,206,212,0.4)]'
+                    : 'bg-[#090B0E]/90 border-white/15 cursor-pointer'
+                }`}
+              >
+                <div className="w-full flex justify-between items-center">
+                  <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
+                    isCenter ? 'bg-white text-black' : 'bg-white/10 text-neutral-400'
+                  }`}>
+                    {member.category}
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-[#A1A1AA]">
+                    #{String(idx + 1).padStart(2, '0')}
+                  </span>
+                </div>
+
+                {/* Spurs Silver & Black Monogram Crest */}
+                <div className={`w-20 h-20 rounded-full flex items-center justify-center font-black text-3xl border-2 transition-all ${
+                  isCenter
+                    ? 'bg-gradient-to-br from-white via-[#C4CED4] to-[#64748B] text-black border-white shadow-[0_0_25px_rgba(255,255,255,0.45)]'
+                    : 'bg-white/5 text-neutral-400 border-white/15'
+                }`}>
+                  {member.name[0]}
+                </div>
+
+                <div className="w-full">
+                  <h3 className={`text-xl font-black uppercase tracking-tight leading-tight ${
+                    isCenter ? 'text-white drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]' : 'text-neutral-400'
+                  }`}>
+                    {member.name}
+                  </h3>
+                  <span className="text-[10px] font-black tracking-[0.2em] text-[#C4CED4] uppercase block mt-1">
+                    {member.role}
+                  </span>
+                </div>
+
+                <div className={`w-full py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border ${
+                  member.isOnFloor
+                    ? 'bg-[#00B2A9]/20 border-[#00B2A9] text-[#5EEAD4]'
+                    : 'bg-white/5 border-white/15 text-neutral-400'
+                }`}>
+                  {member.isOnFloor ? `CHECKED IN • ${member.shift} SHIFT` : 'READY FOR CREW CHECK-IN'}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Card Counter */}
+        <div className="flex items-center gap-4 z-20">
+          <button
+            onClick={() => selectCardByIndex(activeIndex - 1)}
+            disabled={activeIndex === 0}
+            className="p-2 rounded-full bg-white/10 border border-white/15 text-white disabled:opacity-30 hover:bg-white hover:text-black transition"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <span className="text-xs font-mono font-black text-[#C4CED4] tracking-widest">
+            {activeIndex + 1} / {activeRoster.length}
+          </span>
+          <button
+            onClick={() => selectCardByIndex(activeIndex + 1)}
+            disabled={activeIndex === activeRoster.length - 1}
+            className="p-2 rounded-full bg-white/10 border border-white/15 text-white disabled:opacity-30 hover:bg-white hover:text-black transition"
+          >
+            <ChevronRight size={18} />
+          </button>
+        </div>
+
+        {/* Staggered Shift Selector & Crew Check-In Footer */}
+        <div className="w-full max-w-xs z-20 space-y-3">
+          <div className="bg-[#0A0C10] border border-white/15 rounded-2xl p-2.5">
+            <span className="text-[10px] font-black text-[#C4CED4] uppercase tracking-widest block text-center mb-2">
+              SELECT YOUR STAGGERED SHIFT BLOCK
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                { id: 'AM', label: 'MORNING', time: '3:30A-12P' },
+                { id: 'MID', label: 'MID-DAY', time: '11A-7P' },
+                { id: 'EVENT', label: 'EVENT', time: '5P-12:30A' }
+              ] as const).map(s => (
+                <button
+                  key={s.id}
+                  onClick={() => {
+                    setSelectedLoginShift(s.id);
+                    playSound('click');
+                  }}
+                  className={`py-2 px-1 rounded-xl border text-center transition ${
+                    selectedLoginShift === s.id
+                      ? 'bg-[#00B2A9]/25 border-[#00B2A9] text-white shadow-[0_0_15px_rgba(0,178,169,0.35)]'
+                      : 'bg-black/60 border-white/10 text-[#71717A] hover:text-white'
+                  }`}
+                >
+                  <span className="text-[10px] font-black block leading-none">{s.label}</span>
+                  <span className="text-[8px] font-mono font-bold block mt-1 opacity-80">{s.time}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={() => {
+              handleCrewCheckIn(currentUser.id, selectedLoginShift);
+              setAppStage('ACTIVE_APP');
+              setActiveHub('TASKS');
+            }}
+            className="w-full py-4 bg-gradient-to-r from-white via-[#C4CED4] to-white text-black font-black text-xs uppercase tracking-widest rounded-2xl flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(196,206,212,0.5)] active:scale-95 transition"
+          >
+            CREW CHECK-IN: {currentUser.name} ({selectedLoginShift}) <ArrowRight size={16} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STAGE 3: FULL 4-HUB SPURS OPS PULSE APPLICATION + FLOOR COMMS DRAWER
+  // =========================================================================
+  const filteredTasks = dayTasks.filter(t => {
+    if (t.level !== selectedLevel) return false;
+    if (deptFilter !== 'ALL' && t.dept !== deptFilter) return false;
+    return true;
+  });
+
+  const morningCrew = activeRoster.filter(m => m.shift === 'AM');
+  const midCrew = activeRoster.filter(m => m.shift === 'MID');
+  const eventCrew = activeRoster.filter(m => m.shift === 'EVENT');
+  const isFiesta = appTheme === 'FIESTA_CLASSIC';
+
+  return (
+    <div className={`relative min-h-screen font-sans antialiased pb-28 selection:bg-white selection:text-black ${
+      isFiesta ? 'bg-[#040608] text-white' : 'bg-[#030406] text-white'
+    }`}>
+
+      {/* ========================================================= */}
+      {/* HUB 1: HOME (STAGGERED SHIFT SQUAD & CREW CHECK-INS)      */}
+      {/* ========================================================= */}
+      {activeHub === 'HOME' && (
+        <div className="relative min-h-screen text-white max-w-lg mx-auto">
+          <header className="px-5 pt-4 pb-3 bg-[#090B0E] border-b border-white/15">
+            <div className="flex justify-between items-center">
+              <div>
+                <span className={`text-[11px] font-black tracking-widest uppercase block ${
+                  isFiesta ? 'text-[#00B2A9]' : 'text-[#C4CED4]'
+                }`}>
+                  FROST BANK CENTER ARENA
+                </span>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <span className="text-2xl font-black italic tracking-tight text-white uppercase">SPURS OPS PULSE</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button 
+                  onClick={() => setShowCommsDrawer(true)}
+                  className="relative p-2 rounded-full bg-white/10 text-white hover:bg-[#00B2A9] hover:text-black transition"
+                  title="Floor Comms Chat"
+                >
+                  <MessageSquare size={15} />
+                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#EF426F] animate-ping" />
+                </button>
+                <button 
+                  onClick={() => setAppStage('TROPHY_REVEAL')}
+                  title="Replay 3D Trophy & Poster Intro"
+                  className="p-2 rounded-full bg-white/10 text-white hover:bg-white hover:text-black transition"
+                >
+                  <RotateCcw size={15} />
+                </button>
+                <button 
+                  onClick={() => setAppStage('ROSTER_CARDS')}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 border border-[#C4CED4]/60 rounded-full text-[11px] font-black uppercase text-white"
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#00B2A9] animate-pulse" />
+                  {currentUser.name.split(' ')[0]} ({currentUser.shift})
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-between bg-black/60 border border-white/10 rounded-xl px-3 py-1.5">
+              <span className="text-[10px] font-black uppercase text-[#C4CED4] flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#00B2A9]" />
+                ACTIVE ARENA SHIFT &bull; {selectedDay} {MONTH_NAMES[selectedMonth].slice(0, 3)}
+              </span>
+              <button 
+                onClick={() => setAppTheme(isFiesta ? 'SPURS_SILVER' : 'FIESTA_CLASSIC')}
+                className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded border transition ${
+                  isFiesta
+                    ? 'border-[#EF426F] text-[#FFCD00] bg-[#EF426F]/20'
+                    : 'border-[#C4CED4] text-white bg-white/10'
+                }`}
+              >
+                {isFiesta ? 'CLASSIC FIESTA (TEAL/PINK/YELLOW)' : 'SPURS SILVER & BLACK'}
+              </button>
+            </div>
+          </header>
+
+          {/* STAGGERED SHIFT SQUAD SECTION */}
+          <div className="px-4 pt-4 pb-24 space-y-3.5">
+            <div className="flex justify-between items-end">
+              <div>
+                <h2 className="text-lg font-black uppercase tracking-tight text-white leading-none">
+                  CREW CHECK-INS &amp; ACTIVE SQUAD
+                </h2>
+                <span className="text-[10px] font-bold text-[#A1A1AA] uppercase tracking-wider">
+                  STAGGERED ARENA SHIFTS (AM / MID-DAY / EVENT)
+                </span>
+              </div>
+              <button
+                onClick={() => setAppStage('ROSTER_CARDS')}
+                className="text-[11px] font-black uppercase text-[#C4CED4] hover:text-white underline"
+              >
+                PLAYER CARDS &rarr;
+              </button>
+            </div>
+
+            {/* 1. MORNING SHIFT CARD */}
+            <div className="rounded-2xl bg-gradient-to-br from-[#062422] via-[#091214] to-[#0A0C10] border-2 border-[#00B2A9]/75 p-4 shadow-[0_0_25px_rgba(0,178,169,0.2)]">
+              <div className="flex justify-between items-start mb-3">
+                <div>
+                  <h3 className="text-base font-black text-white uppercase leading-none">MORNING SHIFT</h3>
+                  <span className="text-xs font-mono font-bold text-[#5EEAD4]">(3:30 AM - 12:00 PM)</span>
+                </div>
+                <button
+                  onClick={() => handleCrewCheckIn(currentUser.id, 'AM')}
+                  className="px-3 py-1 rounded-lg bg-[#00B2A9]/25 border border-[#00B2A9] text-white text-[10px] font-black uppercase tracking-wider hover:bg-[#00B2A9] hover:text-black transition"
+                >
+                  {currentUser.shift === 'AM' && currentUser.isOnFloor ? 'CHECKED IN' : 'CHECK IN AM'}
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {morningCrew.slice(0, 4).map(member => (
+                  <div key={member.id} className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className={`h-7 w-7 rounded-full flex items-center justify-center font-black text-xs border ${
+                        member.isOnFloor ? 'bg-[#00B2A9]/25 border-[#00B2A9] text-white' : 'bg-white/5 border-white/15 text-neutral-400'
+                      }`}>
+                        {member.name[0]}
+                      </div>
+                      <span className="text-xs font-black text-white uppercase">
+                        {member.name}{' '}
+                        <span className={member.isOnFloor ? 'text-[#5EEAD4] font-bold' : 'text-neutral-500 font-normal'}>
+                          ({member.role === 'LEAD' ? 'Lead - ' : ''}{member.isOnFloor ? 'Checked In' : 'Scheduled'})
+                        </span>
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => toggleMemberCheckInStatus(member.id)}
+                      className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-white/10 text-white hover:bg-white hover:text-black transition"
+                    >
+                      {member.isOnFloor ? 'OUT' : 'CHECK IN'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 2. MID-DAY SHIFT CARD */}
+            <div className="rounded-2xl bg-gradient-to-br from-[#241E05] via-[#12110B] to-[#0A0C10] border-2 border-[#FFCD00]/75 p-4 shadow-[0_0_25px_rgba(255,205,0,0.18)]">
+              <div className="flex justify-between items-start mb-3">
+                <div>
+                  <h3 className="text-base font-black text-white uppercase leading-none">MID-DAY SHIFT</h3>
+                  <span className="text-xs font-mono font-bold text-[#FFCD00]">(11:00 AM - 7:00 PM)</span>
+                </div>
+                <button
+                  onClick={() => handleCrewCheckIn(currentUser.id, 'MID')}
+                  className="px-3 py-1 rounded-lg bg-[#FFCD00]/20 border border-[#FFCD00] text-[#FFCD00] text-[10px] font-black uppercase tracking-wider hover:bg-[#FFCD00] hover:text-black transition"
+                >
+                  CREW CHECK-IN / JOIN
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {midCrew.slice(0, 4).map(member => (
+                  <div key={member.id} className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className={`h-7 w-7 rounded-full flex items-center justify-center font-black text-xs border ${
+                        member.isOnFloor ? 'bg-[#FFCD00]/20 border-[#FFCD00] text-[#FFCD00]' : 'bg-white/5 border-white/15 text-neutral-400'
+                      }`}>
+                        {member.name[0]}
+                      </div>
+                      <span className="text-xs font-black text-white uppercase">
+                        {member.name}{' '}
+                        <span className={member.isOnFloor ? 'text-[#5EEAD4] font-bold' : 'text-[#FFCD00]/80 font-normal'}>
+                          ({member.isOnFloor ? 'Checked In' : 'Incoming'})
+                        </span>
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => toggleMemberCheckInStatus(member.id)}
+                      className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-white/10 text-white hover:bg-white hover:text-black transition"
+                    >
+                      {member.isOnFloor ? 'OUT' : 'CHECK IN'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. EVENT SHIFT CARD */}
+            <div className="rounded-2xl bg-[#0A0C10] border border-[#EF426F]/50 p-4">
+              <div className="flex justify-between items-start mb-3">
+                <div>
+                  <h3 className="text-base font-black text-white uppercase leading-none">EVENT SHIFT</h3>
+                  <span className="text-xs font-mono font-bold text-[#EF426F]">(5:00 PM - 12:30 AM)</span>
+                </div>
+                <button
+                  onClick={() => handleCrewCheckIn(currentUser.id, 'EVENT')}
+                  className="px-3 py-1 rounded-lg bg-[#EF426F]/20 border border-[#EF426F] text-white text-[10px] font-black uppercase tracking-wider hover:bg-[#EF426F] transition"
+                >
+                  {currentUser.shift === 'EVENT' && currentUser.isOnFloor ? 'CHECKED IN' : 'CHECK IN EVENT'}
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {eventCrew.slice(0, 3).map(member => (
+                  <div key={member.id} className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className={`h-7 w-7 rounded-full flex items-center justify-center font-black text-xs border ${
+                        member.isOnFloor ? 'bg-[#EF426F]/25 border-[#EF426F] text-white' : 'bg-white/5 border-white/15 text-neutral-400'
+                      }`}>
+                        {member.name[0]}
+                      </div>
+                      <span className="text-xs font-black text-white uppercase">
+                        {member.name}{' '}
+                        {member.isOnFloor && <span className="text-[#5EEAD4] font-bold">(Checked In)</span>}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => toggleMemberCheckInStatus(member.id)}
+                      className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-white/10 text-white hover:bg-white hover:text-black transition"
+                    >
+                      {member.isOnFloor ? 'OUT' : 'CHECK IN'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* MANAGEMENT LIVE AUDIT FEED */}
+            <div className="rounded-2xl bg-[#0A0C10] border border-[#C4CED4]/30 p-4">
+              <div className="flex justify-between items-center mb-2.5">
+                <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-1.5">
+                  <Activity size={14} className="text-[#00B2A9]" /> MANAGEMENT LIVE FEED
+                </span>
+                <span className="text-[9px] font-mono font-bold text-[#C4CED4] uppercase">
+                  CREW &amp; LEAD SYNC
+                </span>
+              </div>
+
+              <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                {auditLog.map(entry => (
+                  <div key={entry.id} className="flex items-center justify-between text-[11px] bg-black/50 px-2.5 py-1.5 rounded-lg border border-white/10">
+                    <div className="truncate pr-2">
+                      <span className="font-black text-white">{entry.operator}</span>{' '}
+                      <span className={`font-black ${
+                        entry.action === 'SWISHED' ? 'text-[#00B2A9]' : entry.action === 'STRUCK' || entry.action === 'CLANKED' ? 'text-[#EF426F]' : 'text-[#FFCD00]'
+                      }`}>
+                        {entry.action}
+                      </span>{' '}
+                      <span className="text-[#A1A1AA] font-bold">{entry.target}</span>
+                    </div>
+                    <span className="text-[9px] font-mono text-[#71717A] flex-shrink-0">{entry.timestamp}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* TEAM STATS & ACTIVE BOARD FOOTER CARD */}
+            <div 
+              onClick={() => setActiveHub('TASKS')}
+              className="rounded-2xl bg-[#0A0C10] border border-white/25 p-4 cursor-pointer hover:border-white transition"
+            >
+              <div className="flex justify-between items-center mb-3">
+                <span className="text-xs font-black uppercase tracking-wider text-white">
+                  TEAM STATS &amp; ACTIVE BOARD
+                </span>
+                <ChevronRight size={16} className="text-[#C4CED4]" />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center divide-x divide-white/15">
+                <div>
+                  <span className="text-2xl font-black text-white block leading-none">{onFloorSquad.length}</span>
+                  <span className="text-[9px] font-bold text-[#C4CED4] uppercase mt-1 block">CHECKED IN</span>
+                </div>
+                <div>
+                  <span className="text-2xl font-black text-[#FFCD00] block leading-none">{progressPct}% FG</span>
+                  <span className="text-[9px] font-bold text-[#C4CED4] uppercase mt-1 block">
+                    TASKS: {completedCount}/{totalCount}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-2xl font-black text-white font-mono block leading-none">{shotClockSeconds}s</span>
+                  <span className="text-[9px] font-bold text-[#C4CED4] uppercase mt-1 block">SHOT CLOCK</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* HUB 2: SCHEDULE (12-MONTH CALENDAR & BRIEF ROUTING)       */}
+      {/* ========================================================= */}
+      {activeHub === 'SCHEDULE' && (
+        <div className="p-4 max-w-lg mx-auto pb-24">
+          <div className="flex items-center justify-between mb-4 bg-[#0A0C10] border-2 border-[#C4CED4]/40 p-3.5 rounded-2xl">
+            <button 
+              onClick={() => {
+                if (selectedMonth === 0) {
+                  setSelectedMonth(11);
+                  setSelectedYear(selectedYear - 1);
+                } else {
+                  setSelectedMonth(selectedMonth - 1);
+                }
+              }}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white hover:text-black transition"
+            >
+              <ChevronLeft size={20} />
+            </button>
+
+            <div className="text-center">
+              <span className="text-[11px] font-black tracking-widest text-[#C4CED4] uppercase block">
+                FROST BANK CENTER SCHEDULE
+              </span>
+              <h2 className="text-2xl font-black tracking-tight text-white uppercase">
+                {MONTH_NAMES[selectedMonth]} {selectedYear}
+              </h2>
+            </div>
+
+            <button 
+              onClick={() => {
+                if (selectedMonth === 11) {
+                  setSelectedMonth(0);
+                  setSelectedYear(selectedYear + 1);
+                } else {
+                  setSelectedMonth(selectedMonth + 1);
+                }
+              }}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white hover:text-black transition"
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
+
+          <div className="flex justify-between items-center mb-3">
+            <span className="text-xs font-black text-[#A1A1AA] uppercase">TAP DATE TO INSPECT SHIFT</span>
+            <button
+              onClick={() => setShowAddEventModal(true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-1.5 bg-white text-black shadow-md"
+            >
+              <Plus size={16} strokeWidth={3} /> ADD EVENT
+            </button>
+          </div>
+
+          <div className="bg-[#090B0E] border border-white/15 rounded-2xl p-2.5 mb-4 shadow-xl">
+            <div className="grid grid-cols-7 text-center mb-2">
+              {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map(d => (
+                <span key={d} className="text-[11px] font-black text-[#71717A] tracking-wider">{d}</span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center">
+              {Array.from({ length: firstDayOfMonthIndex }).map((_, i) => (
+                <div key={`empty-${i}`} className="h-16 rounded-lg bg-transparent" />
+              ))}
+
+              {Array.from({ length: daysInCurrentMonth }).map((_, i) => {
+                const dayNum = i + 1;
+                const dateKey = `${selectedYear}-${selectedMonth}-${dayNum}`;
+                const eventInfo = eventsDatabase[dateKey];
+                const isSelected = selectedDay === dayNum;
+
+                return (
+                  <button
+                    key={dayNum}
+                    onClick={() => setSelectedDay(dayNum)}
+                    className={`h-20 rounded-xl border flex flex-col items-center justify-between p-1 transition-all ${
+                      isSelected
+                        ? 'bg-gradient-to-br from-white via-[#C4CED4] to-white text-black border-white shadow-[0_0_20px_rgba(196,206,212,0.5)] scale-105 z-10'
+                        : eventInfo
+                        ? 'bg-[#12151C] border-[#C4CED4]/35 text-white hover:border-white'
+                        : 'bg-black/40 border-white/5 text-[#55555C]'
+                    }`}
+                  >
+                    <div className="flex justify-between w-full px-1">
+                      <span className="text-[11px] font-black leading-none">{dayNum}</span>
+                      {eventInfo && (
+                        <span className={`text-[8px] font-black px-1 rounded uppercase ${
+                          eventInfo.isHome ? 'bg-black text-white' : 'bg-white/20 text-white'
+                        }`}>
+                          {eventInfo.isHome ? 'HOME' : 'AWAY'}
+                        </span>
+                      )}
+                    </div>
+
+                    {eventInfo ? (
+                      <div className="flex flex-col items-center justify-center my-auto">
+                        <span className={`text-[9px] font-black uppercase tracking-tight leading-none px-1 py-0.5 rounded ${
+                          eventInfo.config === 'CUP COURT'
+                            ? 'bg-black text-[#FFCD00] border border-[#FFCD00]/40'
+                            : isSelected ? 'text-black' : 'text-white'
+                        }`}>
+                          {eventInfo.opponent || eventInfo.config}
+                        </span>
+                        <span className={`text-[9px] font-bold mt-1 ${isSelected ? 'text-black' : 'text-[#A1A1AA]'}`}>
+                          {eventInfo.tasks.length} TSK
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="h-6" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-[#0A0C10] border-2 border-[#C4CED4]/50 rounded-2xl p-5 shadow-xl mb-4">
+            <span className="text-xs font-black tracking-widest uppercase block text-[#C4CED4]">
+              {selectedDay} {MONTH_NAMES[selectedMonth]} {selectedYear}
+            </span>
+            <h3 className="text-xl font-black tracking-tight text-white uppercase mt-0.5">
+              {currentEvent.title}
+            </h3>
+            <p className="text-xs font-bold text-[#A1A1AA] uppercase mt-1">
+              LEADS: {currentEvent.leads}
+            </p>
+
+            <div className="flex gap-2.5 mt-4">
+              <button
+                onClick={() => {
+                  setUploadSelectedDay(selectedDay);
+                  setUploadSelectedMonth(selectedMonth);
+                  setUploadSelectedYear(selectedYear);
+                  setDispatchTab('PRESETS');
+                  setShowUploadModal(true);
+                }}
+                className="flex-1 py-3.5 bg-[#161920] hover:bg-[#222630] text-white border border-white/20 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition"
+              >
+                <UploadCloud size={18} /> PRESETS / BRIEF
+              </button>
+              <button
+                onClick={() => setActiveHub('TASKS')}
+                className="flex-1 py-3.5 bg-white text-black font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition"
+              >
+                STRIKE HUD ({dayTasks.length}) <ArrowRight size={18} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* HUB 3: STRIKE HUD • 3D WEBGL HOOP & ACTIVE SQUAD BOARD    */}
+      {/* ========================================================= */}
+      {activeHub === 'TASKS' && (
+        <div className="max-w-lg mx-auto">
+          <header className="sticky top-0 z-40 bg-[#030406]/95 backdrop-blur-md border-b border-white/15 px-4 pt-3 pb-2.5">
+            
+            {/* Top Arena Branding Header */}
+            <div className="flex justify-between items-center mb-2">
+              <div>
+                <span className="text-xs font-black uppercase tracking-wider text-white block leading-none">
+                  FROST BANK CENTER ARENA
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#C4CED4] block mt-0.5">
+                  ARENA SPURS OPS PULSE
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowCommsDrawer(true)}
+                  className="relative px-2.5 py-1 rounded-lg bg-[#00B2A9]/20 border border-[#00B2A9]/70 text-white text-[10px] font-black uppercase flex items-center gap-1"
+                >
+                  <MessageSquare size={12} className="text-[#5EEAD4]" /> COMMS
+                </button>
+                <button
+                  onClick={() => setAudioEnabled(!audioEnabled)}
+                  className="p-1.5 rounded-lg bg-white/5 border border-white/15 text-[#C4CED4] hover:text-white"
+                >
+                  {audioEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                </button>
+                <button
+                  onClick={() => setAppStage('ROSTER_CARDS')}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 border border-[#C4CED4]/60 text-white text-[10px] font-black uppercase"
+                >
+                  {currentUser.name.split(' ')[0]} &bull; {currentUser.shift}
+                </button>
+              </div>
+            </div>
+
+            <div className="text-[11px] font-black uppercase tracking-wider text-[#C4CED4] mb-2">
+              STRIKE HUD &bull; ACTIVE SQUAD GAME BOARD
+            </div>
+
+            {/* 3-COLUMN REAL-TIME 3D WEBGL BACKBOARD & SHOT CLOCK CARD */}
+            <div className="relative bg-gradient-to-b from-[#12151C] via-[#090B0E] to-[#050608] border border-[#C4CED4]/35 rounded-2xl p-3 shadow-2xl mb-2.5">
+              <div className="grid grid-cols-12 gap-2 items-center">
+                
+                <div className="col-span-3 text-left">
+                  <span className="text-[8px] font-black uppercase tracking-wider text-[#A1A1AA] block">
+                    CHECKED IN:
+                  </span>
+                  <span className="text-base font-black text-white block mt-0.5 leading-none">
+                    {onFloorSquad.length} CREW
+                  </span>
+                </div>
+
+                <div className="col-span-6 flex flex-col items-center">
+                  <div className="w-full text-center mb-0.5">
+                    <span className="text-[8px] font-black uppercase tracking-wider text-[#00B2A9] block">
+                      TEAM PROGRESS:
+                    </span>
+                    <span className="text-xs font-black text-white tracking-tight block">
+                      {progressPct}% FG ({completedCount}/{totalCount} BUCKETS)
+                    </span>
+                  </div>
+                  <div
+                    ref={hoopThreeRef}
+                    className="w-full h-28 rounded-xl overflow-hidden bg-black/50 border border-white/15"
+                  />
+                </div>
+
+                <div className="col-span-3 flex flex-col items-end">
+                  <span className="text-[8px] font-black uppercase tracking-wider text-[#A1A1AA] block mb-1">
+                    SHOT CLOCK:
+                  </span>
+                  <div className="bg-black border border-[#C4CED4]/40 rounded-lg px-2.5 py-1.5 shadow-inner">
+                    <span className="font-mono text-lg font-black text-[#FFCD00] drop-shadow-[0_0_8px_rgba(255,205,0,0.6)] leading-none">
+                      {String(shotClockSeconds).padStart(2, '0')}s
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* LIVE STAGGERED SHIFT CREW CHECK-IN RIBBON */}
+              <div className="mt-2.5 pt-2.5 border-t border-white/10">
+                <div className="flex justify-between items-center mb-1.5">
+                  <span className="text-[9px] font-black uppercase tracking-wider text-[#A1A1AA]">
+                    STAGGERED SHIFT SQUAD
+                  </span>
+                  <span className="text-[9px] font-black uppercase text-[#5EEAD4] flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#00B2A9] animate-ping" />
+                    CHECKED IN ({onFloorSquad.length})
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-0.5">
+                  {onFloorSquad.map(member => (
+                    <div 
+                      key={member.id}
+                      onClick={() => {
+                        setCurrentUserId(member.id);
+                        playSound('click');
+                      }}
+                      className={`flex items-center gap-2 flex-shrink-0 px-2 py-1 rounded-xl border cursor-pointer transition ${
+                        member.id === currentUserId
+                          ? 'bg-white/15 border-white'
+                          : 'bg-black/50 border-white/10 hover:border-white/30'
+                      }`}
+                    >
+                      <div className={`h-7 w-7 rounded-full flex items-center justify-center font-black text-[11px] border ${
+                        member.shift === 'AM'
+                          ? 'bg-[#00B2A9]/25 border-[#00B2A9] text-white'
+                          : member.shift === 'MID'
+                          ? 'bg-[#FFCD00]/20 border-[#FFCD00] text-[#FFCD00]'
+                          : 'bg-[#EF426F]/25 border-[#EF426F] text-white'
+                      }`}>
+                        {member.name[0]}
+                      </div>
+                      <div className="leading-tight">
+                        <span className="text-[10px] font-black text-white uppercase block">
+                          {member.name.split(' ')[0]} {member.name.split(' ')[1]?.[0]}.
+                        </span>
+                        <span className={`text-[9px] font-bold block ${
+                          member.shift === 'AM' ? 'text-[#5EEAD4]' : member.shift === 'MID' ? 'text-[#FFCD00]' : 'text-[#EF426F]'
+                        }`}>
+                          Checked In &bull; {member.shift}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 5 Official Spurs Arena Levels + Hot Sheet */}
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+              {(['EVENT LEVEL', 'CHARTER', 'PLAZA', 'TERRACE', 'BALCONY', 'HOT SHEET'] as ArenaLevel[]).map(level => (
+                <button
+                  key={level}
+                  onClick={() => setSelectedLevel(level)}
+                  className={`flex-1 py-2 px-3 rounded-full text-[10px] font-black tracking-wider transition-all whitespace-nowrap uppercase border ${
+                    selectedLevel === level 
+                      ? 'bg-white text-black border-white shadow-md' 
+                      : 'bg-[#12151C] text-[#A1A1AA] border-white/10 hover:text-white'
+                  }`}
+                >
+                  {level === 'HOT SHEET' ? '🔥 HOT SHEET' : level}
+                </button>
+              ))}
+            </div>
+
+            {/* Department Split Filter */}
+            <div className="flex gap-1.5 mt-2">
+              {(['ALL', 'ARENA OPS', 'GREG / FURNITURE'] as const).map(dept => (
+                <button
+                  key={dept}
+                  onClick={() => setDeptFilter(dept)}
+                  className={`flex-1 py-1 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider border transition ${
+                    deptFilter === dept
+                      ? 'bg-[#C4CED4] text-black border-white'
+                      : 'bg-black/50 text-[#A1A1AA] border-white/10 hover:text-white'
+                  }`}
+                >
+                  {dept === 'ALL' ? 'ALL CREWS' : dept}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          {/* Task List */}
+          <main className="p-4 space-y-3.5">
+            {filteredTasks.length === 0 ? (
+              <div className="bg-[#0A0C10] border-2 border-dashed border-white/15 rounded-2xl p-8 text-center">
+                <span className="text-sm font-black uppercase tracking-wider text-[#71717A] block mb-3">
+                  NO TASKS LOGGED FOR {selectedLevel} ({deptFilter})
+                </span>
+                <button
+                  onClick={() => {
+                    setUploadSelectedDay(selectedDay);
+                    setUploadSelectedMonth(selectedMonth);
+                    setUploadSelectedYear(selectedYear);
+                    setDispatchTab('PRESETS');
+                    setShowUploadModal(true);
+                  }}
+                  className="px-5 py-3 bg-white text-black font-black text-xs uppercase rounded-xl shadow-lg"
+                >
+                  LOAD PRESET OR BRIEF
+                </button>
+              </div>
+            ) : (
+              filteredTasks.map(task => (
+                <div
+                  key={task.id}
+                  className={`relative rounded-2xl border p-4 transition-all duration-200 shadow-lg ${
+                    task.status === 'cancelled'
+                      ? 'bg-[#090B0E]/80 border-white/10 opacity-75'
+                      : task.status === 'completed'
+                      ? 'bg-[#052220] border-[#00B2A9]/80'
+                      : task.status === 'missed'
+                      ? 'bg-[#290B14] border-[#EF426F]/80'
+                      : 'bg-[#0D1016] border-[#C4CED4]/25 hover:border-white/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${
+                        task.dept === 'GREG / FURNITURE'
+                          ? 'bg-[#EF426F]/20 text-white border-[#EF426F]/60'
+                          : 'bg-[#00B2A9]/20 text-[#5EEAD4] border-[#00B2A9]/60'
+                      }`}>
+                        {task.dept === 'GREG / FURNITURE' ? <Sofa size={10} /> : <Wrench size={10} />}
+                        {task.dept}
+                      </span>
+
+                      {task.roomTag && (
+                        <span className="text-[10px] font-black text-[#C4CED4] uppercase tracking-wider">
+                          {task.roomTag}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => openEditTaskModal(task)}
+                        title="Edit Task / Qty"
+                        className="p-1 text-[#71717A] hover:text-white transition"
+                      >
+                        <Edit3 size={14} />
+                      </button>
+                      <button
+                        onClick={() => toggleStrikeTask(task)}
+                        title="Strike-Through / Cancel"
+                        className={`p-1 transition ${
+                          task.status === 'cancelled' ? 'text-[#EF426F]' : 'text-[#71717A] hover:text-[#EF426F]'
+                        }`}
+                      >
+                        <Strikethrough size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className={`text-sm sm:text-base font-black uppercase tracking-tight leading-snug mb-3 ${
+                    task.status === 'cancelled'
+                      ? 'line-through text-neutral-500 decoration-2 decoration-[#EF426F]'
+                      : task.status === 'completed' 
+                      ? 'line-through text-[#5EEAD4]' 
+                      : task.status === 'missed'
+                      ? 'text-[#FDA4AF]'
+                      : 'text-white'
+                  }`}>
+                    {task.text}
+                  </p>
+
+                  {task.modNote && (
+                    <div className="mb-3">
+                      <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#EF426F]/20 text-white border border-[#EF426F]/50">
+                        {task.modNote}
+                      </span>
+                    </div>
+                  )}
+
+                  {task.status !== 'cancelled' && (
+                    <>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        {task.assignedTo ? (
+                          <div className="flex items-center gap-2">
+                            <div className="h-6 w-6 rounded-full bg-white/15 border border-[#C4CED4] text-white flex items-center justify-center font-black text-[10px]">
+                              {task.assignedTo[0]}
+                            </div>
+                            <span className="text-[11px] font-black text-[#A1A1AA] uppercase">
+                              CLAIMED BY <span className="text-white">{task.assignedTo}</span>{' '}
+                              {task.assignedShift && `(${task.assignedShift} SHIFT)`}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#71717A] uppercase">
+                            UNCLAIMED &bull; ANY CHECKED-IN CREW
+                          </span>
+                        )}
+
+                        {task.status === 'open' && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleAssignTask(task, currentUser)}
+                              className="px-3.5 py-1.5 bg-white hover:bg-[#C4CED4] text-black font-black text-[11px] uppercase rounded-lg shadow-md active:scale-95 transition"
+                            >
+                              CLAIM TASK
+                            </button>
+                            <button
+                              onClick={() => {
+                                setActiveAssignTask(task);
+                                setShowAssignModal(true);
+                              }}
+                              className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-white font-black text-[11px] uppercase rounded-lg border border-white/15"
+                            >
+                              ASSIGN
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                        <button
+                          onClick={() => markSwish(task)}
+                          className="py-2.5 px-3 rounded-xl bg-[#00B2A9]/20 hover:bg-[#00B2A9]/35 border border-[#00B2A9] text-white font-black text-xs uppercase flex items-center justify-center gap-1.5 transition active:scale-95"
+                        >
+                          <CheckCircle2 size={15} className="text-[#5EEAD4]" /> SWISH (COMPLETE)
+                        </button>
+                        <button
+                          onClick={() => markClank(task)}
+                          className="py-2.5 px-3 rounded-xl bg-[#EF426F]/15 hover:bg-[#EF426F]/25 border border-[#EF426F]/60 text-white font-black text-xs uppercase flex items-center justify-center gap-1.5 transition active:scale-95"
+                        >
+                          <AlertOctagon size={15} className="text-[#EF426F]" /> CLANK (BLOCKED)
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))
+            )}
+          </main>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* HUB 4: ROSTER (PERSONNEL, SHIFT BLOCKS & CALL-IN SUBS)    */}
+      {/* ========================================================= */}
+      {activeHub === 'ROSTER' && (
+        <div className="p-4 max-w-lg mx-auto pb-24">
+          <div className="flex justify-between items-center mb-4">
+            <div>
+              <span className="text-xs font-black text-[#C4CED4] uppercase tracking-widest block">OPERATIONS FLOOR</span>
+              <h2 className="text-2xl font-black italic text-white uppercase">FULL MASTER ROSTER</h2>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setAppStage('ROSTER_CARDS')}
+                className="px-3 py-2.5 bg-white/10 text-white font-black text-xs uppercase rounded-xl border border-white/20"
+              >
+                CARDS
+              </button>
+              <button
+                onClick={() => setShowSubModal(true)}
+                className="px-3.5 py-2.5 bg-white text-black font-black text-xs uppercase rounded-xl flex items-center gap-1.5 shadow-md active:scale-95"
+              >
+                <UserPlus size={16} strokeWidth={3} /> ADD SUB
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {(['LEADS', 'CREW', 'SPECIALTY'] as const).map(cat => (
+              <div key={cat}>
+                <span className="text-xs font-black text-[#C4CED4] tracking-wider uppercase block mb-2">
+                  {cat === 'LEADS' ? 'OPERATIONS LEADS' : cat === 'CREW' ? 'OPERATIONS CREW' : 'RIGGING, FURNITURE & MANAGEMENT'}
+                </span>
+                <div className="space-y-2">
+                  {activeRoster.filter(m => m.category === cat).map(member => (
+                    <div key={member.id} className="p-3.5 bg-[#0A0C10] border border-white/15 rounded-xl flex items-center justify-between">
+                      <div>
+                        <span className="text-sm font-black text-white block">{member.name}</span>
+                        <span className="text-[10px] font-bold text-[#A1A1AA] uppercase">
+                          {member.role} &bull; {member.shift} SHIFT
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => toggleMemberCheckInStatus(member.id)}
+                        className={`text-[10px] font-black uppercase px-3 py-1.5 rounded-lg border transition ${
+                          member.isOnFloor
+                            ? 'bg-[#00B2A9]/25 border-[#00B2A9] text-white'
+                            : 'bg-white/5 border-white/15 text-[#71717A] hover:text-white'
+                        }`}
+                      >
+                        {member.isOnFloor ? 'CHECKED IN' : 'CREW CHECK-IN'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* PERSISTENT BOTTOM NAVIGATION DOCK                         */}
+      {/* ========================================================= */}
+      <footer className="fixed bottom-0 left-0 right-0 z-40 bg-[#030406]/95 border-t border-white/15 px-4 py-2.5 backdrop-blur-md">
+        <div className="max-w-md mx-auto flex items-center justify-between">
+          <button 
+            onClick={() => setActiveHub('HOME')}
+            className={`flex flex-col items-center gap-1 ${activeHub === 'HOME' ? 'text-[#00B2A9]' : 'text-[#71717A]'}`}
+          >
+            <Home size={20} />
+            <span className="text-[10px] font-black tracking-widest uppercase">HOME</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveHub('SCHEDULE')}
+            className={`flex flex-col items-center gap-1 ${activeHub === 'SCHEDULE' ? 'text-white' : 'text-[#71717A]'}`}
+          >
+            <CalendarIcon size={20} />
+            <span className="text-[10px] font-black tracking-widest uppercase">SCHEDULE</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveHub('TASKS')}
+            className={`flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl border transition ${
+              activeHub === 'TASKS' 
+                ? 'bg-white/15 border-white text-white shadow-[0_0_15px_rgba(255,255,255,0.25)]' 
+                : 'border-transparent text-[#71717A]'
+            }`}
+          >
+            <Sparkles size={20} />
+            <span className="text-[10px] font-black tracking-widest uppercase">STRIKE HUD</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveHub('ROSTER')}
+            className={`flex flex-col items-center gap-1 ${activeHub === 'ROSTER' ? 'text-white' : 'text-[#71717A]'}`}
+          >
+            <Users size={20} />
+            <span className="text-[10px] font-black tracking-widest uppercase">ROSTER</span>
+          </button>
+
+          <button 
+            onClick={() => {
+              setUploadSelectedDay(selectedDay);
+              setUploadSelectedMonth(selectedMonth);
+              setUploadSelectedYear(selectedYear);
+              setShowUploadModal(true);
+            }}
+            className="flex flex-col items-center gap-1 text-[#71717A] hover:text-white"
+          >
+            <UploadCloud size={20} />
+            <span className="text-[10px] font-black tracking-widest uppercase">DISPATCH</span>
+          </button>
+        </div>
+      </footer>
+
+      {/* ========================================================================= */}
+      {/* SLIDE-UP SHIFT FLOOR COMMS DRAWER                                         */}
+      {/* ========================================================================= */}
+      {showCommsDrawer && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end justify-center p-4">
+          <div className="bg-[#0D1016] border-2 border-[#00B2A9]/70 w-full max-w-md rounded-3xl p-4 shadow-2xl flex flex-col max-h-[82vh]">
+            <div className="flex justify-between items-center pb-3 border-b border-white/10">
+              <div>
+                <span className="text-[10px] font-black tracking-widest text-[#00B2A9] uppercase block">
+                  FROST BANK CENTER RADIO &amp; COMMS
+                </span>
+                <h3 className="text-base font-black text-white uppercase">
+                  SHIFT FLOOR FEED ({selectedDay} {MONTH_NAMES[selectedMonth].slice(0, 3)})
+                </h3>
+              </div>
+              <button onClick={() => setShowCommsDrawer(false)} className="text-[#A1A1AA] hover:text-white">
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Message Feed */}
+            <div className="flex-1 overflow-y-auto space-y-2.5 py-3 pr-1">
+              {floorMessages.map(msg => (
+                <div
+                  key={msg.id}
+                  className={`p-3 rounded-2xl border ${
+                    msg.isLead
+                      ? 'bg-[#FFCD00]/10 border-[#FFCD00]/40'
+                      : 'bg-black/60 border-white/10'
+                  }`}
+                >
+                  <div className="flex justify-between items-center mb-1">
+                    <span className={`text-[10px] font-black uppercase ${
+                      msg.isLead ? 'text-[#FFCD00]' : 'text-[#5EEAD4]'
+                    }`}>
+                      {msg.sender} &bull; {msg.shift} SHIFT
+                    </span>
+                    <span className="text-[9px] font-mono text-[#71717A]">{msg.timestamp}</span>
+                  </div>
+                  <p className="text-xs font-bold text-white leading-snug">{msg.text}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* One-Tap Floor Callout Chips */}
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-2 border-t border-white/10">
+              {['ON MY WAY', 'NEED LEAD KEYS', 'STANCHIONS DONE', 'ADAs LOCKED & CHALKED', 'HEADING TO VOM'].map(chip => (
+                <button
+                  key={chip}
+                  onClick={() => handleSendFloorMessage(chip)}
+                  className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-[#00B2A9] hover:text-black text-[10px] font-black uppercase whitespace-nowrap transition"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+
+            {/* Input Bar */}
+            <div className="flex gap-2 pt-2">
+              <input
+                type="text"
+                value={chatInput}
+                onChange={e => setChatInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleSendFloorMessage()}
+                placeholder={`Message as ${currentUser.name.split(' ')[0]}...`}
+                className="flex-1 bg-black/80 border border-white/20 rounded-xl px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-[#00B2A9]"
+              />
+              <button
+                onClick={() => handleSendFloorMessage()}
+                className="px-4 py-2.5 bg-[#00B2A9] text-black font-black rounded-xl flex items-center justify-center active:scale-95 transition"
+              >
+                <Send size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 1: STANDARDIZED TASK PRESET LIBRARY & CUSTOM MGMT BRIEF DISPATCH    */}
+      {/* ========================================================================= */}
+      {showUploadModal && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-end sm:items-center justify-center p-4">
+          <div className="bg-[#0D1016] border-2 border-[#C4CED4]/60 w-full max-w-md rounded-3xl p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-3">
+              <div>
+                <span className="text-xs font-black tracking-widest uppercase block text-[#C4CED4]">
+                  FROST BANK CENTER DISPATCH
+                </span>
+                <h3 className="text-lg font-black text-white uppercase tracking-wider">
+                  PRESET LIBRARY &amp; BRIEF ROUTER
+                </h3>
+              </div>
+              <button onClick={() => setShowUploadModal(false)} className="text-[#A1A1AA] hover:text-white">
+                <X size={22} />
+              </button>
+            </div>
+
+            <div className="mb-3.5 bg-black/70 p-3 rounded-2xl border border-white/10">
+              <div className="flex justify-between items-center mb-2">
+                <label className="text-[11px] font-black text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <CalendarCheck size={14} className="text-[#00B2A9]" /> DEPLOY TO DATE:
+                </label>
+                <span className="text-xs font-mono font-bold text-white bg-white/10 px-2 py-0.5 rounded">
+                  {uploadSelectedDay} {MONTH_NAMES[uploadSelectedMonth]}
+                </span>
+              </div>
+
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-1">
+                {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
+                  const isDayActive = uploadSelectedDay === day;
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => setUploadSelectedDay(day)}
+                      className={`flex-shrink-0 h-10 w-10 rounded-xl flex items-center justify-center border transition-all ${
+                        isDayActive
+                          ? 'bg-white text-black border-white font-black scale-105'
+                          : 'bg-white/5 border-white/15 text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      <span className="text-xs font-black">{day}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 mb-4 bg-black/60 p-1 rounded-xl border border-white/10">
+              <button
+                onClick={() => setDispatchTab('PRESETS')}
+                className={`py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${
+                  dispatchTab === 'PRESETS' ? 'bg-white text-black' : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                PRESET PACKS ({presets.length})
+              </button>
+              <button
+                onClick={() => setDispatchTab('CUSTOM_TEXT')}
+                className={`py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${
+                  dispatchTab === 'CUSTOM_TEXT' ? 'bg-white text-black' : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                QUICK REQUEST
+              </button>
+              <button
+                onClick={() => setDispatchTab('NEW_PRESET')}
+                className={`py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${
+                  dispatchTab === 'NEW_PRESET' ? 'bg-white text-black' : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                + SAVE PRESET
+              </button>
+            </div>
+
+            {dispatchTab === 'PRESETS' && (
+              <div className="space-y-3">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                  {['ALL', 'STAR & LOCKER ROOMS', 'GAMEDAY / BOWL', 'FAN ZONE & BALCONY', 'ADA & CONCERT'].map(cat => (
+                    <button
+                      key={cat}
+                      onClick={() => setPresetCategoryFilter(cat)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase whitespace-nowrap border ${
+                        presetCategoryFilter === cat
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/5 text-[#A1A1AA] border-white/10'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  {presets
+                    .filter(p => presetCategoryFilter === 'ALL' || p.category === presetCategoryFilter)
+                    .map(preset => (
+                      <div key={preset.id} className="bg-black/60 border border-white/15 rounded-2xl p-3.5">
+                        <div className="flex justify-between items-start gap-2 mb-1.5">
+                          <div>
+                            <span className="text-[10px] font-black text-[#00B2A9] uppercase block">
+                              {preset.level} &bull; {preset.items.length} ITEMS
+                            </span>
+                            <h4 className="text-sm font-black text-white uppercase">{preset.title}</h4>
+                          </div>
+                          <button
+                            onClick={() => handleDeployPreset(preset)}
+                            className="px-3 py-1.5 bg-white text-black font-black text-[11px] uppercase rounded-xl shadow-md active:scale-95 flex-shrink-0"
+                          >
+                            DEPLOY
+                          </button>
+                        </div>
+                        <ul className="space-y-1 mt-2 border-t border-white/10 pt-2">
+                          {preset.items.slice(0, 3).map((it, idx) => (
+                            <li key={idx} className={`text-[11px] font-bold uppercase truncate ${
+                              it.cancelled ? 'line-through text-neutral-500' : 'text-[#A1A1AA]'
+                            }`}>
+                              &bull; {it.text}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {dispatchTab === 'CUSTOM_TEXT' && (
+              <div>
+                <div className="mb-3">
+                  <label className="text-[11px] font-black text-[#A1A1AA] uppercase tracking-wider block mb-1.5">
+                    TARGET ARENA LEVEL
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['EVENT LEVEL', 'CHARTER', 'PLAZA', 'TERRACE', 'BALCONY', 'HOT SHEET'] as ArenaLevel[]).map(level => (
+                      <button
+                        key={level}
+                        type="button"
+                        onClick={() => setTargetUploadLevel(level)}
+                        className={`py-2 px-1 text-[10px] font-black uppercase rounded-lg border transition ${
+                          targetUploadLevel === level 
+                            ? 'bg-white text-black border-white' 
+                            : 'bg-white/5 text-[#71717A] border-white/10'
+                        }`}
+                      >
+                        {level === 'HOT SHEET' ? '🔥 HOT SHEET' : level}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  <div>
+                    <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">
+                      DEPARTMENT OWNER
+                    </label>
+                    <select
+                      value={targetUploadDept}
+                      onChange={e => setTargetUploadDept(e.target.value as DeptOwner)}
+                      className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                    >
+                      <option value="ARENA OPS">ARENA OPS CREW</option>
+                      <option value="GREG / FURNITURE">GREG / FURNITURE</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">
+                      ROOM / SECTION TAG
+                    </label>
+                    <input
+                      type="text"
+                      value={targetRoomTag}
+                      onChange={e => setTargetRoomTag(e.target.value)}
+                      placeholder="e.g. STAR 3 / B44 / SEC 220"
+                      className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase focus:outline-none focus:border-white"
+                    />
+                  </div>
+                </div>
+
+                <label className="text-[11px] font-black text-[#A1A1AA] uppercase tracking-wider block mb-1.5">
+                  PASTE TEXT THREAD OR UPPER MGMT OVERRIDE
+                </label>
+                <textarea
+                  rows={5}
+                  value={briefTextInput}
+                  onChange={e => setBriefTextInput(e.target.value)}
+                  placeholder="- SHIFT 20 STANCHIONS TO FAN ZONE RED CIRCLE&#10;- B44 (JANE): ADD LOUNGE CHAIR (GREG'S TEAM)"
+                  className="w-full bg-black/70 border border-white/20 rounded-2xl p-3.5 text-sm font-mono font-bold text-white placeholder-[#55555C] focus:outline-none focus:border-white uppercase tracking-wide mb-3.5"
+                />
+
+                <button
+                  onClick={handleDeployCustomBrief}
+                  className="w-full py-4 bg-white text-black font-black text-sm uppercase tracking-wider rounded-xl shadow-lg active:scale-95 transition"
+                >
+                  DEPLOY TO {uploadSelectedDay} {MONTH_NAMES[uploadSelectedMonth].slice(0, 3)}
+                </button>
+              </div>
+            )}
+
+            {dispatchTab === 'NEW_PRESET' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">PRESET TEMPLATE TITLE</label>
+                  <input
+                    type="text"
+                    value={newPresetTitle}
+                    onChange={e => setNewPresetTitle(e.target.value)}
+                    placeholder="e.g. STAR 2 HEADLINER ROOM SPEC"
+                    className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase focus:outline-none focus:border-white"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">CATEGORY</label>
+                    <select
+                      value={newPresetCategory}
+                      onChange={e => setNewPresetCategory(e.target.value as PresetTemplate['category'])}
+                      className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                    >
+                      <option value="STAR & LOCKER ROOMS">STAR &amp; LOCKER ROOMS</option>
+                      <option value="GAMEDAY / BOWL">GAMEDAY / BOWL</option>
+                      <option value="FAN ZONE & BALCONY">FAN ZONE &amp; BALCONY</option>
+                      <option value="ADA & CONCERT">ADA &amp; CONCERT</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">DEFAULT LEVEL</label>
+                    <select
+                      value={newPresetLevel}
+                      onChange={e => setNewPresetLevel(e.target.value as ArenaLevel)}
+                      className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                    >
+                      {(['EVENT LEVEL', 'CHARTER', 'PLAZA', 'TERRACE', 'BALCONY', 'HOT SHEET'] as ArenaLevel[]).map(lvl => (
+                        <option key={lvl} value={lvl}>{lvl}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">DEFAULT DEPT</label>
+                    <select
+                      value={newPresetDept}
+                      onChange={e => setNewPresetDept(e.target.value as DeptOwner)}
+                      className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                    >
+                      <option value="ARENA OPS">ARENA OPS</option>
+                      <option value="GREG / FURNITURE">GREG / FURNITURE</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">ROOM / ZONE TAG</label>
+                    <input
+                      type="text"
+                      value={newPresetRoom}
+                      onChange={e => setNewPresetRoom(e.target.value)}
+                      placeholder="e.g. STAR 2 / B44"
+                      className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">
+                    CHECKLIST LINES (ONE PER LINE)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={newPresetLines}
+                    onChange={e => setNewPresetLines(e.target.value)}
+                    placeholder="- SET (1) 6FT TABLE WITH BLACK LINEN&#10;- SET (2) FOLDING CHAIRS + POWER STRIP"
+                    className="w-full bg-black/70 border border-white/20 rounded-xl p-3 text-xs font-mono font-bold text-white uppercase"
+                  />
+                </div>
+
+                <button
+                  onClick={handleSaveNewPreset}
+                  className="w-full py-3.5 bg-white text-black font-black text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-1.5 shadow-md"
+                >
+                  <BookmarkPlus size={16} /> SAVE TO PRESET LIBRARY
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: UPPER MANAGEMENT TASK EDIT */}
+      {editingTask && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#0D1016] border-2 border-white/60 w-full max-w-sm rounded-2xl p-5 shadow-2xl">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-sm font-black text-white uppercase tracking-wider">
+                UPPER MANAGEMENT OVERRIDE
+              </h3>
+              <button onClick={() => setEditingTask(null)} className="text-[#A1A1AA] hover:text-white">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">TASK INSTRUCTION / QTY</label>
+                <textarea
+                  rows={3}
+                  value={editTaskText}
+                  onChange={e => setEditTaskText(e.target.value)}
+                  className="w-full bg-black/70 border border-white/20 rounded-xl p-3 text-xs font-black text-white uppercase focus:outline-none focus:border-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">DEPARTMENT ROUTING</label>
+                <select
+                  value={editTaskDept}
+                  onChange={e => setEditTaskDept(e.target.value as DeptOwner)}
+                  className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                >
+                  <option value="ARENA OPS">ARENA OPS CREW</option>
+                  <option value="GREG / FURNITURE">GREG / FURNITURE</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">OVERRIDE NOTE BADGE</label>
+                <input
+                  type="text"
+                  value={editTaskModNote}
+                  onChange={e => setEditTaskModNote(e.target.value)}
+                  placeholder="e.g. CHANGED PER CONCERT STAFF"
+                  className="w-full bg-black/70 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase"
+                />
+              </div>
+
+              <button
+                onClick={saveTaskEdit}
+                className="w-full py-3.5 bg-white text-black font-black text-xs uppercase tracking-wider rounded-xl shadow-md"
+              >
+                SAVE OVERRIDE TO FLOOR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: ADD EVENT */}
+      {showAddEventModal && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#0D1016] border-2 border-white/50 w-full max-w-sm rounded-2xl p-5 shadow-2xl">
+            <div className="flex justify-between items-center mb-2">
+              <h3 className="text-sm font-black text-white uppercase tracking-wider">ADD ARENA EVENT</h3>
+              <button onClick={() => setShowAddEventModal(false)} className="text-[#A1A1AA] hover:text-white">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="space-y-3.5 mt-3.5">
+              <div>
+                <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">EVENT NAME</label>
+                <input
+                  type="text"
+                  value={newEventTitle}
+                  onChange={e => setNewEventTitle(e.target.value)}
+                  placeholder="e.g. CONCERT / SPURS HOME GAME"
+                  className="w-full bg-black/60 border border-white/20 rounded-xl p-3 text-sm font-black text-white uppercase focus:outline-none focus:border-white"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">CONFIGURATION</label>
+                <select
+                  value={newEventConfig}
+                  onChange={(e: any) => setNewEventConfig(e.target.value)}
+                  className="w-full bg-black/60 border border-white/20 rounded-xl p-3 text-sm font-black text-white uppercase"
+                >
+                  <option value="CUP COURT">EMIRATES CUP COURT</option>
+                  <option value="CONCERT">CONCERT (END-STAGE)</option>
+                  <option value="EXPO">EXPO / PRIVATE FAIR</option>
+                  <option value="CLASSIC COURT">CLASSIC BASKETBALL COURT</option>
+                  <option value="RENTAL COURT">RENTAL / COLLEGE COURT</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">START TIME</label>
+                  <input
+                    type="text"
+                    value={newEventTime}
+                    onChange={e => setNewEventTime(e.target.value)}
+                    className="w-full bg-black/60 border border-white/20 rounded-xl p-3 text-sm font-black text-white uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black text-[#A1A1AA] uppercase block mb-1">LEADS</label>
+                  <input
+                    type="text"
+                    value={newEventLeads}
+                    onChange={e => setNewEventLeads(e.target.value)}
+                    className="w-full bg-black/60 border border-white/20 rounded-xl p-3 text-sm font-black text-white uppercase"
+                  />
+                </div>
+              </div>
+              <button
+                onClick={handleCreateNewEvent}
+                className="w-full py-3.5 mt-2 rounded-xl text-sm font-black uppercase bg-white text-black shadow-md"
+              >
+                SAVE TO CALENDAR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: ASSIGN TASK */}
+      {showAssignModal && activeAssignTask && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#0D1016] border-2 border-white/50 w-full max-w-sm rounded-2xl p-5 shadow-2xl">
+            <div className="flex justify-between items-center mb-2">
+              <h3 className="text-sm font-black text-white uppercase tracking-wider">ASSIGN TASK</h3>
+              <button onClick={() => setShowAssignModal(false)} className="text-[#A1A1AA] hover:text-white">
+                <X size={20} />
+              </button>
+            </div>
+            <p className="text-xs font-bold text-[#A1A1AA] uppercase mb-3.5 line-clamp-2">{activeAssignTask.text}</p>
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+              {activeRoster.map(member => (
+                <button
+                  key={member.id}
+                  onClick={() => handleAssignTask(activeAssignTask, member)}
+                  className="w-full p-2.5 bg-white/5 hover:bg-white hover:text-black rounded-lg text-left text-sm font-black uppercase flex justify-between items-center transition"
+                >
+                  <span>{member.name}</span>
+                  <span className="text-[10px] font-bold opacity-80">{member.shift} &bull; {member.role}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: ADD SUB */}
+      {showSubModal && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#0D1016] border-2 border-white/50 w-full max-w-xs rounded-2xl p-5 shadow-2xl">
+            <h3 className="text-sm font-black text-white uppercase tracking-wider mb-3">ADD ROSTER REPLACEMENT</h3>
+            <input
+              type="text"
+              value={newSubName}
+              onChange={e => setNewSubName(e.target.value)}
+              placeholder="STAGEHAND / TEMP NAME"
+              className="w-full bg-black/60 border border-white/20 rounded-xl p-3 text-sm font-black text-white mb-2.5 focus:outline-none focus:border-white uppercase"
+            />
+            <select
+              value={newSubShift}
+              onChange={e => setNewSubShift(e.target.value as ShiftBlock)}
+              className="w-full bg-black/60 border border-white/20 rounded-xl p-2.5 text-xs font-black text-white uppercase mb-3.5"
+            >
+              <option value="AM">MORNING SHIFT (3:30A-12P)</option>
+              <option value="MID">MID-DAY SHIFT (11A-7P)</option>
+              <option value="EVENT">EVENT SHIFT (5P-12:30A)</option>
+            </select>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowSubModal(false)}
+                className="flex-1 py-2.5 bg-white/10 text-xs font-black uppercase rounded-lg hover:bg-white/20"
+              >
+                CANCEL
+              </button>
+              <button
+                onClick={handleAddSub}
+                className="flex-1 py-2.5 bg-white text-black text-xs font-black uppercase rounded-lg shadow-md"
+              >
+                CHECK IN SUB
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
